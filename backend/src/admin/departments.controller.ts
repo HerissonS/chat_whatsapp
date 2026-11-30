@@ -41,6 +41,8 @@ const deptSchema = z.object({
   responseTargetMinutes: z.number().int().min(1).max(1440),
   /** Horário de funcionamento; null = tempo corrido (24 h). */
   businessHours: businessHoursSchema.nullable(),
+  /** Não notificar mensagens de grupos (para todos os atendentes da caixa). */
+  muteGroups: z.boolean(),
 });
 
 const botSchema = z.object({
@@ -133,6 +135,7 @@ export class DepartmentsController {
         catalogSource: d.catalog_source,
         responseTargetMinutes: d.response_target_minutes,
         businessHours: parseBusinessHours(d.business_hours),
+        muteGroups: toBool(d.mute_groups),
         active: toBool(d.active),
         conversationsCount,
         ticketsCount,
@@ -200,6 +203,7 @@ export class DepartmentsController {
         catalog_source: data.catalogSource,
         response_target_minutes: data.responseTargetMinutes,
         business_hours: data.businessHours === undefined ? undefined : data.businessHours ? JSON.stringify(data.businessHours) : null,
+        mute_groups: b(data.muteGroups),
         active: b(data.active),
       })
       .where('id', '=', id)

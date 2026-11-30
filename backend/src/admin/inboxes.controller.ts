@@ -14,7 +14,7 @@ export class InboxesController {
   async list(@CurrentUser() user: AuthUser) {
     let q = this.db
       .selectFrom('departments')
-      .select(['id', 'name', 'wa_state', 'wa_number', 'evolution_instance', 'active'])
+      .select(['id', 'name', 'wa_state', 'wa_number', 'evolution_instance', 'active', 'mute_groups'])
       .where('organization_id', '=', user.organizationId);
     if (user.role !== 'admin') q = q.where('id', 'in', user.departmentIds.length ? user.departmentIds : [0]);
     const rows = await q.orderBy('name').execute();
@@ -25,6 +25,7 @@ export class InboxesController {
       waNumber: d.wa_number,
       evolutionInstance: d.evolution_instance,
       active: toBool(d.active),
+      muteGroups: toBool(d.mute_groups),
     }));
   }
 }

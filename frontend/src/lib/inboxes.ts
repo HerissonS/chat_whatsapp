@@ -8,6 +8,8 @@ export interface Inbox {
   waNumber: string | null;
   evolutionInstance: string | null;
   active: boolean;
+  /** A caixa não notifica mensagens de grupos (configuração do administrador). */
+  muteGroups: boolean;
 }
 
 /** Caixas de entrada que o usuário pode ver (administrador: todas). */

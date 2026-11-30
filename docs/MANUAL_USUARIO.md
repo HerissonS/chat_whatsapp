@@ -58,6 +58,8 @@ Cada **caixa de entrada** tem o seu próprio número de WhatsApp, menu do bot, t
 - **Nova conversa:** botão **+**. Pesquise o contato na agenda do WhatsApp pelo nome ou número, ou digite um número completo, com DDI e DDD.
 - **Fechar a conversa:** botão **X** no topo da conversa ou tecla `Esc`.
 - Para receber avisos com o navegador minimizado, clique no sino e permita as notificações.
+- **Silenciar uma conversa ou grupo:** no topo da conversa, clique no sino e escolha **8 horas**, **1 semana** ou **Sempre**. Vale só para você: some o som e a notificação do navegador, mas a conversa continua na lista e o contador de não lidas continua subindo. Para voltar, clique no sino cortado e escolha **Reativar notificações**. As conversas silenciadas aparecem com um sino cortado na lista.
+- **Exceção:** se o chamado da conversa estiver atribuído a você, ela notifica mesmo silenciada.
 
 ### Conversando
 - `Enter` envia e `Shift+Enter` quebra a linha. Funciona a formatação do WhatsApp: `*negrito*`, `_itálico_`, `~riscado~`.
@@ -104,7 +106,7 @@ Cada **caixa de entrada** tem o seu próprio número de WhatsApp, menu do bot, t
 | WhatsApp | Conectar o número por QR Code ou código de pareamento, desconectar, reiniciar, **importar contatos** (também é feito automaticamente 1 minuto depois de conectar) |
 | Usuários | Criar usuários (senha temporária), escolher o perfil (Administrador ou Usuário), as caixas de entrada e os grupos, redefinir senha, desbloquear, desativar |
 | Grupos | Definir quais páginas e ações cada grupo acessa (Início, Atendimento e cada tela da Administração) e quem faz parte dele |
-| Caixas de entrada | Criar, editar, **inativar/reativar** e **remover** caixas (remoção permitida quando não há histórico de conversas/chamados; inativar pausa o recebimento preservando o histórico), nome do atendente nas mensagens, menu ligado ou desligado, tentativas inválidas, mensagens de encerramento, fonte do catálogo, **meta de 1ª resposta** e **horário de funcionamento** (por dia da semana, com almoço) |
+| Caixas de entrada | Criar, editar, **inativar/reativar** e **remover** caixas (remoção permitida quando não há histórico de conversas/chamados; inativar pausa o recebimento preservando o histórico), nome do atendente nas mensagens, menu ligado ou desligado, tentativas inválidas, mensagens de encerramento, fonte do catálogo, **meta de 1ª resposta**, **horário de funcionamento** (por dia da semana, com almoço) e **não notificar mensagens de grupos** (para todos os atendentes; o responsável pelo chamado do grupo continua sendo avisado) |
 | Bot e menu | Por caixa de entrada: opções do menu (número, texto no menu, texto no assunto, padrão) e textos automáticos, com pré-visualização |
 | E-mail | Por caixa de entrada: destinatários dos encerramentos e e-mail de teste |
 | Contratos | Contratos extras (ex.: CHAMADO INTERNO), catálogo de contratos e equipamentos, importação CSV |

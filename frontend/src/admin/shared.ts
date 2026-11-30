@@ -29,6 +29,7 @@ export interface Department {
   catalogSource: 'local' | 'external_mariadb';
   responseTargetMinutes: number;
   businessHours: BusinessHours | null;
+  muteGroups: boolean;
   active: boolean;
   conversationsCount: number;
   ticketsCount: number;

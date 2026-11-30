@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowLeft, CheckCircle2, ChevronDown, PanelRightClose, PanelRightOpen, Star, Upload, UserCheck, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Bell, BellOff, CheckCircle2, ChevronDown, PanelRightClose, PanelRightOpen, Star, Upload, UserCheck, Users, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useLightbox } from '../components/Lightbox';
@@ -12,9 +12,90 @@ import { dayKey, dayLabel, phoneLabel } from '../lib/format';
 import { navigate } from '../lib/router';
 import type { Conversation, Message } from '../lib/types';
 import { Composer, type ComposerHandle } from './Composer';
-import { flattenMessages, upsertMessageCache, useMessages, useUsers } from './data';
+import { activeMute, flattenMessages, type Mute, upsertMessageCache, useMessages, useMutes, useUsers } from './data';
 import { MessageBubble } from './MessageBubble';
 import { CloseTicketModal, ForwardModal } from './modals';
+
+const MUTE_OPTIONS: Array<{ id: '8h' | '1w' | 'always'; label: string }> = [
+  { id: '8h', label: '8 horas' },
+  { id: '1w', label: '1 semana' },
+  { id: 'always', label: 'Sempre' },
+];
+
+/** Silenciar a conversa só para o usuário logado (sem som nem notificação do navegador). */
+function MuteMenu({ conversation, groupsMuted }: { conversation: Conversation; groupsMuted: boolean }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const { data: mutes } = useMutes();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const mute = activeMute(mutes, conversation.id);
+  const byInbox = conversation.contact.isGroup && groupsMuted;
+  const silenced = !!mute || byInbox;
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  const apply = async (duration: '8h' | '1w' | 'always' | null) => {
+    setOpen(false);
+    try {
+      if (duration) {
+        const r = await api.put<Mute>(`conversations/${conversation.id}/mute`, { duration });
+        qc.setQueryData<Mute[]>(['mutes'], (old) => [...(old ?? []).filter((m) => m.conversationId !== conversation.id), r]);
+        toast.success(duration === 'always' ? 'Conversa silenciada.' : `Conversa silenciada por ${duration === '8h' ? '8 horas' : '1 semana'}.`);
+      } else {
+        await api.del(`conversations/${conversation.id}/mute`);
+        qc.setQueryData<Mute[]>(['mutes'], (old) => (old ?? []).filter((m) => m.conversationId !== conversation.id));
+        toast.success('Notificações reativadas.');
+      }
+    } catch (err) {
+      toast.error(err);
+    }
+  };
+
+  const until = mute?.mutedUntil
+    ? new Date(mute.mutedUntil).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : null;
+
+  return (
+    <div ref={ref} className="relative">
+      <IconButton
+        label={silenced ? 'Conversa silenciada: alterar' : 'Silenciar conversa'}
+        onClick={() => setOpen((o) => !o)}
+        className={cx(silenced && 'text-warning')}
+      >
+        {silenced ? <BellOff className="size-5" /> : <Bell className="size-5" />}
+      </IconButton>
+      {open && (
+        <div className="absolute right-0 z-30 mt-1 w-72 rounded-app border border-border/50 bg-surface p-1 shadow-xl" role="menu">
+          <div className="px-3 pt-2 pb-1 text-xs text-muted">
+            {mute
+              ? until
+                ? `Silenciada para você até ${until}.`
+                : 'Silenciada para você para sempre.'
+              : byInbox
+                ? 'Os grupos desta caixa de entrada estão silenciados pelo administrador.'
+                : 'Sem som nem notificação de mensagens novas, só para você. Chamados atribuídos a você continuam notificando.'}
+          </div>
+          {MUTE_OPTIONS.map((o) => (
+            <button key={o.id} type="button" role="menuitem" onClick={() => void apply(o.id)} className="w-full rounded px-3 py-2 text-left text-sm text-text hover:bg-text/5">
+              {mute ? 'Silenciar por ' : 'Silenciar: '}
+              {o.label.toLowerCase()}
+            </button>
+          ))}
+          {mute && (
+            <button type="button" role="menuitem" onClick={() => void apply(null)} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-primary hover:bg-primary/10">
+              Reativar notificações
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function AssigneeMenu({ conversation }: { conversation: Conversation }) {
   const { me } = useAuth();
@@ -257,6 +338,7 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
             Encerrar
           </Button>
         )}
+        <MuteMenu conversation={conversation} groupsMuted={!!inboxes?.find((i) => i.id === conversation.departmentId)?.muteGroups} />
         <IconButton label={panelOpen ? 'Ocultar detalhes' : 'Mostrar detalhes'} onClick={onTogglePanel} className="hidden xl:inline-flex">
           {panelOpen ? <PanelRightClose className="size-5" /> : <PanelRightOpen className="size-5" />}
         </IconButton>

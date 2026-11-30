@@ -12,7 +12,20 @@ export class ChatEventsService {
 
   async message(departmentId: number, messageId: number): Promise<void> {
     const dto = await this.chat.message(messageId);
-    if (dto) this.realtime.toDepartment(departmentId, 'message:upsert', dto);
+    if (!dto) return;
+    // Contexto para o navegador decidir se toca som/notifica (conversa silenciada, grupos silenciados, responsável).
+    const ctx = await this.chat.db
+      .selectFrom('conversations as cv')
+      .innerJoin('contacts as ct', 'ct.id', 'cv.contact_id')
+      .innerJoin('departments as d', 'd.id', 'cv.department_id')
+      .leftJoin('tickets as t', 't.id', 'cv.open_ticket_id')
+      .select(['ct.is_group', 'd.mute_groups', 't.assignee_id'])
+      .where('cv.id', '=', dto.conversationId)
+      .executeTakeFirst();
+    this.realtime.toDepartment(departmentId, 'message:upsert', {
+      ...dto,
+      notify: { departmentId, isGroup: !!ctx?.is_group, groupsMuted: !!ctx?.mute_groups, assigneeId: ctx?.assignee_id ?? null },
+    });
   }
 
   async conversation(departmentId: number, conversationId: number): Promise<void> {

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Central de Atendimento - backup diário do MariaDB (sistema) e do PostgreSQL (Evolution).
 # Base: postgres alpine (traz o pg_dump na mesma versão do servidor) + cliente MariaDB.
-FROM postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+FROM postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
 # Correções de segurança do Alpine + cliente MariaDB. O gosu não é usado (o container roda com usuário fixo).
 # Alpine remove versões antigas de pacotes ao publicar patches de segurança.
 # A pipeline passa a data do build: muda a cada dia e força o apk upgrade abaixo a rodar de novo,

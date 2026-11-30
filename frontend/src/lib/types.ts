@@ -90,6 +90,8 @@ export interface Message {
   edited: boolean;
   timestamp: string;
   reactions: Array<{ emoji: string; reactorName: string | null; fromMe: boolean }>;
+  /** Só nos eventos em tempo real: contexto para decidir se notifica. */
+  notify?: { departmentId: number; isGroup: boolean; groupsMuted: boolean; assigneeId: number | null };
 }
 
 export interface Classification {

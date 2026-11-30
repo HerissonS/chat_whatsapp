@@ -1,11 +1,11 @@
-import { Bell, Loader2, Plus, Search, SlidersHorizontal, Star, Users, X } from 'lucide-react';
+import { Bell, BellOff, Loader2, Plus, Search, SlidersHorizontal, Star, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, Badge, cx, EmptyState, IconButton, Spinner } from '../components/ui';
 import { listTime } from '../lib/format';
 import { useInboxes } from '../lib/inboxes';
 import { navigate } from '../lib/router';
 import type { Conversation } from '../lib/types';
-import { type ListFilters, loadListFilters, saveListFilters, useConversations, useCounts } from './data';
+import { activeMute, type ListFilters, loadListFilters, saveListFilters, useConversations, useCounts, useMutes } from './data';
 
 const STATUS: Array<{ id: ListFilters['status']; label: string }> = [
   { id: 'open', label: 'Abertas' },
@@ -36,7 +36,7 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-function Item({ c, active, inboxName }: { c: Conversation; active: boolean; inboxName?: string }) {
+function Item({ c, active, inboxName, muted }: { c: Conversation; active: boolean; inboxName?: string; muted: boolean }) {
   const t = c.ticket;
   const open = t && t.status !== 'closed';
   return (
@@ -55,6 +55,7 @@ function Item({ c, active, inboxName }: { c: Conversation; active: boolean; inbo
           {c.contact.isGroup && <Users className="size-3.5 shrink-0 text-muted" aria-label="Grupo" />}
           <span className={cx('truncate text-sm text-text', c.unreadCount ? 'font-semibold' : 'font-medium')}>{c.contact.name}</span>
           {c.contact.isVip && <Star className="size-3.5 shrink-0 fill-warning text-warning" aria-label="VIP" />}
+          {muted && <BellOff className="size-3.5 shrink-0 text-muted" aria-label="Silenciada" />}
           <span className={cx('ml-auto shrink-0 text-xs', c.unreadCount ? 'font-semibold text-primary' : 'text-muted')}>{listTime(c.lastMessageAt)}</span>
         </div>
         <div className="mt-0.5 flex items-center gap-2">
@@ -169,6 +170,8 @@ export function ConversationList({ currentId, onNew }: { currentId: number | nul
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useConversations(effective, dq);
   const { data: counts } = useCounts(inboxFilter, filters.type);
   const inboxName = (id: number) => (multi && !inboxFilter ? activeInboxes.find((i) => i.id === id)?.name : undefined);
+  const { data: mutes } = useMutes();
+  const isMuted = (c: Conversation) => !!activeMute(mutes, c.id) || (c.contact.isGroup && !!activeInboxes.find((i) => i.id === c.departmentId)?.muteGroups);
   const search = useRef<HTMLInputElement>(null);
   const [notifPerm, setNotifPerm] = useState(() => ('Notification' in window ? Notification.permission : 'denied'));
 
@@ -310,7 +313,7 @@ export function ConversationList({ currentId, onNew }: { currentId: number | nul
           <EmptyState title={dq ? 'Nenhuma conversa encontrada' : 'Nada por aqui'} description={dq ? 'Tente outro nome ou número.' : 'Nenhuma conversa com esses filtros.'} />
         )}
         {items.map((c) => (
-          <Item key={c.id} c={c} active={c.id === currentId} inboxName={inboxName(c.departmentId)} />
+          <Item key={c.id} c={c} active={c.id === currentId} inboxName={inboxName(c.departmentId)} muted={isMuted(c)} />
         ))}
         {hasNextPage && (
           <button type="button" onClick={() => void fetchNextPage()} className="flex w-full items-center justify-center gap-2 py-3 text-sm text-primary hover:underline">

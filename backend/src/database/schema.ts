@@ -40,6 +40,7 @@ export interface DepartmentsTable {
   catalog_source: Generated<string>;
   response_target_minutes: Generated<number>;
   business_hours: string | null;
+  mute_groups: Generated<number>;
   active: Bool;
   created_at: CreatedAt;
   updated_at: UpdatedAt;
@@ -264,6 +265,14 @@ export interface EmailOutboxTable {
   updated_at: UpdatedAt;
 }
 
+export interface ConversationMutesTable {
+  user_id: number;
+  conversation_id: number;
+  /** null = silenciada para sempre. */
+  muted_until: Date | null;
+  created_at: CreatedAt;
+}
+
 export interface WebhookEventsTable {
   id: Generated<string>;
   instance: string;
@@ -312,5 +321,6 @@ export interface Database {
   email_recipients: EmailRecipientsTable;
   email_outbox: EmailOutboxTable;
   webhook_events: WebhookEventsTable;
+  conversation_mutes: ConversationMutesTable;
   audit_logs: AuditLogsTable;
 }

@@ -13,6 +13,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -206,6 +207,46 @@ export class ChatController {
       all: Number(r?.all ?? 0),
       unread: Number(r?.unread ?? 0),
     };
+  }
+
+  // ---------------------------------------------------------------- silenciar (por usuário)
+
+  /** Conversas silenciadas pelo usuário logado (só as ainda válidas). */
+  @Get('conversations/mutes')
+  @RequirePermission('chat.read')
+  async mutes(@CurrentUser() user: AuthUser) {
+    await this.chat.db.deleteFrom('conversation_mutes').where('user_id', '=', user.id).where('muted_until', '<=', new Date()).execute();
+    const rows = await this.chat.db
+      .selectFrom('conversation_mutes as m')
+      .innerJoin('conversations as cv', 'cv.id', 'm.conversation_id')
+      .select(['m.conversation_id', 'm.muted_until'])
+      .where('m.user_id', '=', user.id)
+      .where('cv.department_id', 'in', user.departmentIds.length ? user.departmentIds : [0])
+      .execute();
+    return rows.map((r) => ({ conversationId: r.conversation_id, mutedUntil: r.muted_until }));
+  }
+
+  /** Silencia a conversa para o usuário logado: 8 horas, 1 semana ou sempre. */
+  @Put('conversations/:id/mute')
+  @RequirePermission('chat.read')
+  async mute(@CurrentUser() user: AuthUser, @Param('id') idRaw: string, @Body() body: unknown) {
+    const cv = await this.conversationOrFail(user, parse(idParam, idRaw));
+    const { duration } = parse(z.object({ duration: z.enum(['8h', '1w', 'always']) }), body);
+    const until = duration === 'always' ? null : new Date(Date.now() + (duration === '8h' ? 8 * 3600_000 : 7 * 86_400_000));
+    await this.chat.db
+      .insertInto('conversation_mutes')
+      .values({ user_id: user.id, conversation_id: cv.id, muted_until: until })
+      .onDuplicateKeyUpdate({ muted_until: until })
+      .execute();
+    return { conversationId: cv.id, mutedUntil: until };
+  }
+
+  @Delete('conversations/:id/mute')
+  @RequirePermission('chat.read')
+  async unmute(@CurrentUser() user: AuthUser, @Param('id') idRaw: string) {
+    const cv = await this.conversationOrFail(user, parse(idParam, idRaw));
+    await this.chat.db.deleteFrom('conversation_mutes').where('user_id', '=', user.id).where('conversation_id', '=', cv.id).execute();
+    return { ok: true };
   }
 
   @Get('conversations/:id')

@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { api, qs } from '../lib/api';
 import { getSocket } from '../lib/socket';
 import { playSound } from '../lib/sound';
+import { useAuth } from '../auth/AuthProvider';
 import type { Classification, Conversation, Message, SimpleUser, TicketHistoryItem } from '../lib/types';
 
 /** Filtros da lista de conversas. */
@@ -129,9 +130,43 @@ export function upsertMessageCache(qc: ReturnType<typeof useQueryClient>, m: Mes
   });
 }
 
+export interface Mute {
+  conversationId: number;
+  /** null = para sempre. */
+  mutedUntil: string | null;
+}
+
+/** Conversas silenciadas pelo usuário logado. */
+export function useMutes() {
+  return useQuery({ queryKey: ['mutes'], queryFn: () => api.get<Mute[]>('conversations/mutes'), staleTime: 5 * 60_000 });
+}
+
+/** Silenciamento ainda válido para a conversa (ou null). */
+export function activeMute(mutes: Mute[] | undefined, conversationId: number): Mute | null {
+  const m = mutes?.find((x) => x.conversationId === conversationId);
+  if (!m) return null;
+  return m.mutedUntil && new Date(m.mutedUntil).getTime() <= Date.now() ? null : m;
+}
+
+/**
+ * Regra de notificação: não notifica conversa silenciada pelo usuário nem grupo de caixa com
+ * grupos silenciados, exceto quando o chamado da conversa está atribuído ao próprio usuário.
+ */
+export function shouldNotify(m: Message, mutes: Mute[] | undefined, myId: number | undefined): boolean {
+  if (m.notify?.assigneeId != null && m.notify.assigneeId === myId) return true;
+  if (activeMute(mutes, m.conversationId)) return false;
+  if (m.notify?.isGroup && m.notify.groupsMuted) return false;
+  return true;
+}
+
 /** Liga os eventos do WebSocket ao cache das consultas. */
 export function useRealtime(currentConversationId: number | null) {
   const qc = useQueryClient();
+  const { me } = useAuth();
+  const myId = useRef(me?.id);
+  myId.current = me?.id;
+  // Carrega as conversas silenciadas; a regra lê sempre o valor mais recente do cache.
+  useMutes();
   const current = useRef(currentConversationId);
   current.current = currentConversationId;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -149,7 +184,12 @@ export function useRealtime(currentConversationId: number | null) {
     const onMessage = (m: Message) => {
       upsertMessageCache(qc, m);
       const isNew = Date.now() - new Date(m.timestamp).getTime() < 60_000 && !m.fromMe && m.reactions.length === 0;
-      if (isNew && !notified.current.has(m.id) && (document.hidden || current.current !== m.conversationId)) {
+      if (
+        isNew &&
+        !notified.current.has(m.id) &&
+        (document.hidden || current.current !== m.conversationId) &&
+        shouldNotify(m, qc.getQueryData<Mute[]>(['mutes']), myId.current)
+      ) {
         notified.current.add(m.id);
         if (notified.current.size > 500) notified.current = new Set([...notified.current].slice(-200));
         void playSound();

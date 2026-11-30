@@ -21,6 +21,9 @@ Erros seguem o formato `{ "statusCode": 400, "message": "..." }`. Erros de valid
 |---|---|---|---|
 | GET | `/conversations?status=&queue=&type=&departmentId=&q=&offset=&limit=` | chat.read | `status`: open, closed, all · `queue` (só em open): all, mine, waiting, unassigned, menu · `type`: all, contacts, groups · com `q`, busca em todas as conversas |
 | GET | `/conversations/counts?departmentId=&type=` | chat.read | Contadores das filas das conversas abertas |
+| GET | `/conversations/mutes` | chat.read | Conversas silenciadas pelo usuário logado (`mutedUntil` nulo = sempre) |
+| PUT | `/conversations/:id/mute` | chat.read | `{ duration: '8h' \| '1w' \| 'always' }`: silencia só para o usuário logado |
+| DELETE | `/conversations/:id/mute` | chat.read | Reativa as notificações da conversa |
 | GET | `/conversations/:id` | chat.read | Resumo e histórico de chamados |
 | GET | `/conversations/:id/messages?beforeId=&limit=` | chat.read | Mensagens (paginação para trás) |
 | POST | `/conversations/:id/read` | chat.read | Zera não lidas e envia confirmação de leitura |

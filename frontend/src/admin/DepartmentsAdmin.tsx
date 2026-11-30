@@ -49,6 +49,7 @@ export function DepartmentsAdmin() {
         catalogSource: form.catalogSource,
         responseTargetMinutes: form.responseTargetMinutes,
         businessHours: form.businessHours,
+        muteGroups: form.muteGroups,
         active: form.active,
       });
       toast.success('Caixa de entrada atualizada.');
@@ -181,6 +182,12 @@ export function DepartmentsAdmin() {
               <SwitchRow label="Menu automático" description="Envia o menu de classificação no primeiro contato (exceto VIP e grupos)." checked={form.menuEnabled} onChange={(v) => setForm({ ...form, menuEnabled: v })} />
               <SwitchRow label="Mensagem de encerramento (conversas individuais)" description="Contatos VIP nunca recebem." checked={form.closeMsgIndividual} onChange={(v) => setForm({ ...form, closeMsgIndividual: v })} />
               <SwitchRow label="Mensagem de encerramento (grupos)" checked={form.closeMsgGroup} onChange={(v) => setForm({ ...form, closeMsgGroup: v })} />
+              <SwitchRow
+                label="Não notificar mensagens de grupos"
+                description="Sem som nem notificação do navegador para grupos desta caixa, para todos os atendentes. Quem é responsável pelo chamado do grupo continua sendo avisado."
+                checked={form.muteGroups}
+                onChange={(v) => setForm({ ...form, muteGroups: v })}
+              />
               <SwitchRow
                 label="Caixa de entrada ativa"
                 description="Ao inativar, novas mensagens não são processadas e a caixa fica oculta no atendimento."

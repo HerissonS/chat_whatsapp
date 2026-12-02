@@ -1,5 +1,6 @@
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { useToast } from '../components/Toast';
 import { api, qs } from '../lib/api';
 import { navigate } from '../lib/router';
 import { getSocket } from '../lib/socket';
@@ -140,6 +141,59 @@ export interface Mute {
 /** Conversas silenciadas pelo usuário logado. */
 export function useMutes() {
   return useQuery({ queryKey: ['mutes'], queryFn: () => api.get<Mute[]>('conversations/mutes'), staleTime: 5 * 60_000 });
+}
+
+export type MuteDuration = '8h' | '1w' | 'always';
+
+export const MUTE_OPTIONS: Array<{ id: MuteDuration; label: string }> = [
+  { id: '8h', label: '8 horas' },
+  { id: '1w', label: '1 semana' },
+  { id: 'always', label: 'Sempre' },
+];
+
+/** Silencia (ou, com null, reativa) a conversa só para o usuário logado. */
+export function useSetMute() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useCallback(
+    async (conversationId: number, duration: MuteDuration | null) => {
+      try {
+        if (duration) {
+          const r = await api.put<Mute>(`conversations/${conversationId}/mute`, { duration });
+          qc.setQueryData<Mute[]>(['mutes'], (old) => [...(old ?? []).filter((m) => m.conversationId !== conversationId), r]);
+          toast.success(duration === 'always' ? 'Conversa silenciada.' : `Conversa silenciada por ${duration === '8h' ? '8 horas' : '1 semana'}.`);
+        } else {
+          await api.del(`conversations/${conversationId}/mute`);
+          qc.setQueryData<Mute[]>(['mutes'], (old) => (old ?? []).filter((m) => m.conversationId !== conversationId));
+          toast.success('Notificações reativadas.');
+        }
+      } catch (err) {
+        toast.error(err);
+      }
+    },
+    [qc, toast],
+  );
+}
+
+/**
+ * Marca a conversa como lida ou não lida (para todos os atendentes; "não lida" também no WhatsApp do celular).
+ * A conversa aberta é fechada antes de marcar como não lida, senão ela seria lida de novo na hora.
+ */
+export function useSetUnread() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useCallback(
+    async (c: Conversation, unread: boolean, isOpen: boolean) => {
+      try {
+        if (unread && isOpen) navigate('chat');
+        await api.post(`conversations/${c.id}/${unread ? 'unread' : 'read'}`);
+        void qc.invalidateQueries({ queryKey: ['conversation-counts'] });
+      } catch (err) {
+        toast.error(err);
+      }
+    },
+    [qc, toast],
+  );
 }
 
 /** Silenciamento ainda válido para a conversa (ou null). */

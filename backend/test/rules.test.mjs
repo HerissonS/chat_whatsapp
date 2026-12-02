@@ -229,3 +229,24 @@ describe('edição criptografada (secretEncryptedMessage)', () => {
     assert.equal(m.body, null);
   });
 });
+
+describe('edição de mensagem', async () => {
+  const { editBlockReason, EDIT_WINDOW_MS } = await import('../dist/chat/edit-rules.js');
+  const now = Date.parse('2026-12-02T12:00:00Z');
+  const base = { fromMe: true, origin: 'agent', type: 'text', deleted: false, timestamp: new Date(now - 60_000) };
+
+  it('permite texto do suporte (sistema ou celular) dentro de 15 minutos', () => {
+    assert.equal(editBlockReason(base, now), null);
+    assert.equal(editBlockReason({ ...base, origin: 'phone' }, now), null);
+    assert.equal(editBlockReason({ ...base, type: 'image' }, now), null);
+    assert.equal(editBlockReason({ ...base, timestamp: new Date(now - EDIT_WINDOW_MS) }, now), null);
+  });
+
+  it('bloqueia contato, bot, apagada, tipo sem texto e fora do prazo', () => {
+    assert.match(editBlockReason({ ...base, fromMe: false, origin: 'contact' }, now), /suporte/);
+    assert.match(editBlockReason({ ...base, origin: 'bot' }, now), /suporte/);
+    assert.match(editBlockReason({ ...base, deleted: true }, now), /apagada/);
+    assert.match(editBlockReason({ ...base, type: 'audio' }, now), /legenda/);
+    assert.match(editBlockReason({ ...base, timestamp: new Date(now - EDIT_WINDOW_MS - 1) }, now), /15 minutos/);
+  });
+});

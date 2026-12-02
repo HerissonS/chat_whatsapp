@@ -36,6 +36,7 @@ const ACTION_LABELS: Record<string, string> = {
   'contact.vip.enabled': 'Marcou contato como VIP',
   'contact.vip.disabled': 'Removeu VIP do contato',
   'chat.message.deleted': 'Apagou mensagem',
+  'chat.message.edited': 'Editou mensagem',
   'admin.whatsapp.connect_requested': 'Solicitou conexão do WhatsApp',
   'admin.whatsapp.logout': 'Desconectou o WhatsApp',
   'admin.whatsapp.restart': 'Reiniciou o WhatsApp',

@@ -20,12 +20,30 @@ import {
   User,
 } from 'lucide-react';
 import { createContext, Fragment, type ReactNode, useContext, useState } from 'react';
+import { ContextMenu, type MenuItem, useContextMenu } from '../components/ContextMenu';
 import { useLightbox } from '../components/Lightbox';
 import { cx } from '../components/ui';
 import { fileSize, time } from '../lib/format';
 import type { Message } from '../lib/types';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+/** Prazo do WhatsApp para editar (o backend valida de novo). */
+export const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Pode editar: mensagem do suporte (sistema ou celular), texto ou legenda de foto/vídeo,
+ * não apagada e com até 15 minutos. Mesma regra do backend (edit-rules.ts).
+ */
+export function canEditMessage(m: Message, now = Date.now()): boolean {
+  return (
+    m.fromMe &&
+    (m.origin === 'agent' || m.origin === 'phone') &&
+    !m.deleted &&
+    ['text', 'image', 'video'].includes(m.type) &&
+    now - new Date(m.timestamp).getTime() <= EDIT_WINDOW_MS
+  );
+}
 
 /** Formatação do WhatsApp (*negrito*, _itálico_, ~riscado~, ```mono```) e links. Sem HTML: só nós React. */
 export function WaText({ text }: { text: string }) {
@@ -142,8 +160,10 @@ export function MessageBubble({
   onForward,
   onDelete,
   onCopy,
+  onEdit,
   onJumpTo,
   canDelete,
+  canSend,
 }: {
   m: Message;
   isGroup: boolean;
@@ -152,10 +172,14 @@ export function MessageBubble({
   onForward: () => void;
   onDelete: () => void;
   onCopy: () => void;
+  onEdit: () => void;
   onJumpTo: (waId: string) => void;
   canDelete: boolean;
+  canSend: boolean;
 }) {
   const [picker, setPicker] = useState(false);
+  const menu = useContextMenu();
+  const editable = canSend && canEditMessage(m);
   const mine = m.fromMe;
   const author = messageAuthor(m, isGroup);
   const AuthorIcon = m.origin === 'bot' ? Bot : m.origin === 'phone' ? Smartphone : m.origin === 'agent' ? User : null;
@@ -169,6 +193,7 @@ export function MessageBubble({
     <div id={`msg-${m.waId}`} className={cx('group flex px-4 py-0.5 sm:px-8', mine ? 'justify-end' : 'justify-start')}>
       <div className={cx('relative flex max-w-[min(78%,640px)] items-end gap-1', mine ? 'flex-row-reverse' : 'flex-row')}>
         <div
+          {...(!m.deleted && menu.bind)}
           className={cx(
             'relative min-w-24 rounded-[calc(var(--radius)+2px)] px-3 pt-2 pb-1.5 text-sm text-text shadow-sm',
             mine ? 'rounded-tr-sm bg-bubble-out' : 'rounded-tl-sm bg-bubble-in',
@@ -243,6 +268,11 @@ export function MessageBubble({
             <ActionButton label="Encaminhar" onClick={onForward}>
               <Forward className="size-4" />
             </ActionButton>
+            {editable && (
+              <ActionButton label="Editar" onClick={onEdit}>
+                <Pencil className="size-4" />
+              </ActionButton>
+            )}
             {m.body && (
               <ActionButton label="Copiar texto" onClick={onCopy}>
                 <Copy className="size-4" />
@@ -275,6 +305,41 @@ export function MessageBubble({
           </div>
         )}
       </div>
+      {menu.at && (
+        <ContextMenu
+          at={menu.at}
+          label="Ações da mensagem"
+          onClose={menu.close}
+          header={
+            <div className="mb-1 flex justify-between gap-0.5 border-b border-border/50 px-1 pb-1">
+              {QUICK_REACTIONS.map((e) => (
+                <button
+                  key={e}
+                  type="button"
+                  aria-label={`Reagir com ${e}`}
+                  title={myReaction === e ? 'Remover reação' : `Reagir com ${e}`}
+                  onClick={() => {
+                    menu.close();
+                    onReact(myReaction === e ? '' : e);
+                  }}
+                  className={cx('rounded-full p-1 text-lg transition-transform hover:scale-125', myReaction === e && 'bg-primary/15')}
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+          }
+          items={[
+            { label: 'Responder', icon: <CornerUpLeft className="size-4" />, onClick: onReply },
+            ...(m.body ? [{ label: 'Copiar texto', icon: <Copy className="size-4" />, onClick: onCopy }] : []),
+            { label: 'Encaminhar', icon: <Forward className="size-4" />, onClick: onForward },
+            ...(editable ? [{ label: 'Editar', icon: <Pencil className="size-4" />, onClick: onEdit }] : []),
+            ...(mine && canDelete
+              ? [{ label: 'Apagar para todos', icon: <Trash2 className="size-4" />, onClick: onDelete, danger: true, separator: true }]
+              : []),
+          ] satisfies MenuItem[]}
+        />
+      )}
     </div>
   );
 }

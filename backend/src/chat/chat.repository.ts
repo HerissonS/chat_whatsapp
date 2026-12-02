@@ -310,6 +310,34 @@ export class ChatRepository {
     });
   }
 
+  /**
+   * Texto editado: grava o novo texto e, se for a última mensagem da conversa, atualiza a prévia da lista.
+   * Devolve o id da conversa (para avisar a lista) ou `null` se a prévia não mudou.
+   */
+  async applyEdit(messageId: number, text: string): Promise<number | null> {
+    return this.db.transaction().execute(async (trx) => {
+      await trx.updateTable('messages').set({ body: text, edited: 1 }).where('id', '=', messageId).execute();
+      const m = await trx
+        .selectFrom('messages')
+        .select(['conversation_id', 'type', 'media_name'])
+        .where('id', '=', messageId)
+        .executeTakeFirst();
+      if (!m) return null;
+      const last = await trx
+        .selectFrom('messages')
+        .select((e) => e.fn.max('id').as('id'))
+        .where('conversation_id', '=', m.conversation_id)
+        .executeTakeFirst();
+      if (Number(last?.id) !== messageId) return null;
+      await trx
+        .updateTable('conversations')
+        .set({ last_message_preview: (text || (m.media_name ? `[${m.type}] ${m.media_name}` : '')).slice(0, 250) })
+        .where('id', '=', m.conversation_id)
+        .execute();
+      return m.conversation_id;
+    });
+  }
+
   async messageIdByWaId(departmentId: number, waId: string): Promise<number | null> {
     const r = await this.db
       .selectFrom('messages')

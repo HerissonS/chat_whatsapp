@@ -314,8 +314,9 @@ export class EventsProcessor {
   private async onEdit(waId: string, text: string | null, dept: Dept): Promise<void> {
     const id = await this.chat.messageIdByWaId(dept.id, waId);
     if (!id || text == null) return;
-    await this.chat.db.updateTable('messages').set({ body: text, edited: 1 }).where('id', '=', id).execute();
+    const conversationId = await this.chat.applyEdit(id, text);
     await this.events.message(dept.id, id);
+    if (conversationId) await this.events.conversation(dept.id, conversationId);
   }
 
   // ------------------------------------------------------------------ conexão e contatos

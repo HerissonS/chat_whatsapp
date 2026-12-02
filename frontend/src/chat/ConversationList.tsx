@@ -1,11 +1,16 @@
-import { Bell, BellOff, Loader2, Plus, Search, SlidersHorizontal, Star, Users, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Bell, BellOff, BellRing, ExternalLink, Loader2, MailCheck, MailOpen, Plus, Search, SlidersHorizontal, Star, Users, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ContextMenu, type MenuItem, useContextMenu } from '../components/ContextMenu';
 import { Avatar, Badge, cx, EmptyState, IconButton, Spinner } from '../components/ui';
-import { listTime } from '../lib/format';
+import { api, qs } from '../lib/api';
+import { dateTime, listTime } from '../lib/format';
 import { useInboxes } from '../lib/inboxes';
 import { navigate } from '../lib/router';
-import type { Conversation } from '../lib/types';
-import { activeMute, type ListFilters, loadListFilters, saveListFilters, useConversations, useCounts, useMutes } from './data';
+import type { Conversation, Message } from '../lib/types';
+import { activeMute, type ListFilters, loadListFilters, MUTE_OPTIONS, saveListFilters, useConversations, useCounts, useMutes, useSetMute, useSetUnread } from './data';
+import { messageAuthor, WaText } from './MessageBubble';
 
 const STATUS: Array<{ id: ListFilters['status']; label: string }> = [
   { id: 'open', label: 'Abertas' },
@@ -36,13 +41,141 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-function Item({ c, active, inboxName, muted }: { c: Conversation; active: boolean; inboxName?: string; muted: boolean }) {
+const canHover = typeof window !== 'undefined' && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+
+/** Texto completo da última mensagem, ao parar o mouse sobre a conversa. Não marca como lida. */
+function LastMessagePreview({ c, anchor }: { c: Conversation; anchor: DOMRect }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: anchor.right + 8, top: anchor.top });
+  const { data, isLoading } = useQuery({
+    queryKey: ['last-message', c.id, c.lastMessageAt],
+    queryFn: () => api.get<{ items: Message[] }>(`conversations/${c.id}/messages${qs({ limit: 1 })}`),
+    staleTime: Infinity,
+    gcTime: 5 * 60_000,
+  });
+  const m = data?.items.at(-1);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    const fitsRight = anchor.right + 8 + width <= window.innerWidth - 8;
+    setPos({
+      left: fitsRight ? anchor.right + 8 : Math.max(8, anchor.left + 16),
+      top: fitsRight ? Math.min(anchor.top, window.innerHeight - height - 8) : Math.min(anchor.bottom + 4, window.innerHeight - height - 8),
+    });
+  }, [anchor, m]);
+
+  const author = m ? (m.fromMe ? (messageAuthor(m, c.contact.isGroup) ?? 'Você') : (messageAuthor(m, c.contact.isGroup) ?? c.contact.name)) : null;
+  const media = m?.media ? { image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Áudio', sticker: 'Figurinha', document: `📄 ${m.media.name ?? 'Documento'}` }[m.type] : null;
+
+  return createPortal(
+    <div
+      ref={ref}
+      role="tooltip"
+      style={{ left: pos.left, top: Math.max(8, pos.top) }}
+      className="pointer-events-none fixed z-50 w-80 max-w-[calc(100vw-16px)] rounded-app border border-border/50 bg-surface p-3 text-sm shadow-xl"
+    >
+      {isLoading && !m && (
+        <div className="flex justify-center py-2">
+          <Spinner />
+        </div>
+      )}
+      {!isLoading && !m && <p className="text-muted">Nenhuma mensagem ainda.</p>}
+      {m && (
+        <>
+          <div className="mb-1 flex items-baseline gap-2 text-xs">
+            <span className="min-w-0 flex-1 truncate font-semibold text-primary">{author}</span>
+            <span className="shrink-0 text-muted">{dateTime(m.timestamp)}</span>
+          </div>
+          {m.deleted ? (
+            <p className="text-muted italic">Mensagem apagada</p>
+          ) : (
+            <>
+              {media && <p className="text-muted">{media}</p>}
+              {m.body && (
+                <div className="max-h-[50vh] overflow-hidden break-words whitespace-pre-wrap text-text [mask-image:linear-gradient(to_bottom,black_85%,transparent)]">
+                  <WaText text={m.body} />
+                </div>
+              )}
+              {!m.body && !media && <p className="text-muted">[{m.type}]</p>}
+            </>
+          )}
+          {m.edited && !m.deleted && <p className="mt-1 text-[11px] text-muted">editada</p>}
+        </>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+function Item({
+  c,
+  active,
+  inboxName,
+  muted,
+  ownMute,
+}: {
+  c: Conversation;
+  active: boolean;
+  inboxName?: string;
+  muted: boolean;
+  ownMute: boolean;
+}) {
   const t = c.ticket;
   const open = t && t.status !== 'closed';
+  const menu = useContextMenu();
+  const setMute = useSetMute();
+  const setUnread = useSetUnread();
+  const [hover, setHover] = useState<DOMRect | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopHover = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+    setHover(null);
+  };
+  useEffect(() => () => void (hoverTimer.current && clearTimeout(hoverTimer.current)), []);
+  // Some ao rolar a lista (a posição ficaria errada).
+  useEffect(() => {
+    if (!hover) return;
+    const onScroll = () => setHover(null);
+    document.addEventListener('scroll', onScroll, true);
+    return () => document.removeEventListener('scroll', onScroll, true);
+  }, [hover]);
+
+  const items: MenuItem[] = [
+    { label: 'Abrir conversa', icon: <ExternalLink className="size-4" />, onClick: () => navigate(`chat/${c.id}`) },
+    c.unreadCount > 0
+      ? { label: 'Marcar como lida', icon: <MailOpen className="size-4" />, onClick: () => void setUnread(c, false, active) }
+      : { label: 'Marcar como não lida', icon: <MailCheck className="size-4" />, onClick: () => void setUnread(c, true, active) },
+    ...MUTE_OPTIONS.map((o, i) => ({
+      label: `Silenciar: ${o.label.toLowerCase()}`,
+      icon: <BellOff className="size-4" />,
+      onClick: () => void setMute(c.id, o.id),
+      separator: i === 0,
+    })),
+    ...(ownMute ? [{ label: 'Reativar notificações', icon: <BellRing className="size-4" />, onClick: () => void setMute(c.id, null) }] : []),
+  ];
+
   return (
+    <>
     <button
       type="button"
-      onClick={() => navigate(`chat/${c.id}`)}
+      onClick={() => {
+        stopHover();
+        navigate(`chat/${c.id}`);
+      }}
+      {...menu.bind}
+      onContextMenu={(e) => {
+        stopHover();
+        menu.bind.onContextMenu(e);
+      }}
+      onMouseEnter={(e) => {
+        if (!canHover) return;
+        const target = e.currentTarget;
+        hoverTimer.current = setTimeout(() => setHover(target.getBoundingClientRect()), 500);
+      }}
+      onMouseLeave={stopHover}
       className={cx(
         'flex w-full items-start gap-3 border-b border-border/25 px-4 py-3 text-left transition-colors',
         active ? 'bg-primary/10' : 'hover:bg-text/[0.035]',
@@ -78,6 +211,9 @@ function Item({ c, active, inboxName, muted }: { c: Conversation; active: boolea
         )}
       </div>
     </button>
+    {hover && !menu.at && <LastMessagePreview c={c} anchor={hover} />}
+    {menu.at && <ContextMenu at={menu.at} label={`Ações da conversa ${c.contact.name}`} items={items} onClose={menu.close} />}
+    </>
   );
 }
 
@@ -313,7 +449,7 @@ export function ConversationList({ currentId, onNew }: { currentId: number | nul
           <EmptyState title={dq ? 'Nenhuma conversa encontrada' : 'Nada por aqui'} description={dq ? 'Tente outro nome ou número.' : 'Nenhuma conversa com esses filtros.'} />
         )}
         {items.map((c) => (
-          <Item key={c.id} c={c} active={c.id === currentId} inboxName={inboxName(c.departmentId)} muted={isMuted(c)} />
+          <Item key={c.id} c={c} active={c.id === currentId} inboxName={inboxName(c.departmentId)} muted={isMuted(c)} ownMute={!!activeMute(mutes, c.id)} />
         ))}
         {hasNextPage && (
           <button type="button" onClick={() => void fetchNextPage()} className="flex w-full items-center justify-center gap-2 py-3 text-sm text-primary hover:underline">

@@ -12,20 +12,12 @@ import { dayKey, dayLabel, phoneLabel } from '../lib/format';
 import { navigate } from '../lib/router';
 import type { Conversation, Message } from '../lib/types';
 import { Composer, type ComposerHandle } from './Composer';
-import { activeMute, flattenMessages, type Mute, upsertMessageCache, useMessages, useMutes, useUsers } from './data';
+import { activeMute, flattenMessages, MUTE_OPTIONS, type MuteDuration, upsertMessageCache, useMessages, useMutes, useSetMute, useUsers } from './data';
 import { GalleryContext, isGalleryImage, MessageBubble, messageAuthor } from './MessageBubble';
 import { CloseTicketModal, ForwardModal } from './modals';
 
-const MUTE_OPTIONS: Array<{ id: '8h' | '1w' | 'always'; label: string }> = [
-  { id: '8h', label: '8 horas' },
-  { id: '1w', label: '1 semana' },
-  { id: 'always', label: 'Sempre' },
-];
-
 /** Silenciar a conversa só para o usuário logado (sem som nem notificação do navegador). */
 function MuteMenu({ conversation, groupsMuted }: { conversation: Conversation; groupsMuted: boolean }) {
-  const toast = useToast();
-  const qc = useQueryClient();
   const { data: mutes } = useMutes();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -39,21 +31,10 @@ function MuteMenu({ conversation, groupsMuted }: { conversation: Conversation; g
     return () => document.removeEventListener('mousedown', onDoc);
   }, []);
 
-  const apply = async (duration: '8h' | '1w' | 'always' | null) => {
+  const setMute = useSetMute();
+  const apply = (duration: MuteDuration | null) => {
     setOpen(false);
-    try {
-      if (duration) {
-        const r = await api.put<Mute>(`conversations/${conversation.id}/mute`, { duration });
-        qc.setQueryData<Mute[]>(['mutes'], (old) => [...(old ?? []).filter((m) => m.conversationId !== conversation.id), r]);
-        toast.success(duration === 'always' ? 'Conversa silenciada.' : `Conversa silenciada por ${duration === '8h' ? '8 horas' : '1 semana'}.`);
-      } else {
-        await api.del(`conversations/${conversation.id}/mute`);
-        qc.setQueryData<Mute[]>(['mutes'], (old) => (old ?? []).filter((m) => m.conversationId !== conversation.id));
-        toast.success('Notificações reativadas.');
-      }
-    } catch (err) {
-      toast.error(err);
-    }
+    void setMute(conversation.id, duration);
   };
 
   const until = mute?.mutedUntil
@@ -210,6 +191,7 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
   const scroller = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
   const [forward, setForward] = useState<Message | null>(null);
   const [toDelete, setToDelete] = useState<Message | null>(null);
   const [closing, setClosing] = useState(false);
@@ -240,16 +222,17 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.querySelector('[role="dialog"]') || replyTo) return;
+      if (document.querySelector('[role="dialog"]') || replyTo || editing) return;
       navigate('chat');
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [replyTo]);
+  }, [replyTo, editing]);
 
   // Ao trocar de conversa: limpa estado e marca como lida.
   useEffect(() => {
     setReplyTo(null);
+    setEditing(null);
     lastCount.current = 0;
     void api.post(`conversations/${conversation.id}/read`).then(() => void qc.invalidateQueries({ queryKey: ['conversation-counts'] }));
   }, [conversation.id, qc]);
@@ -315,6 +298,15 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
     upsertMessageCache(qc, m);
     setReplyTo(null);
     setAtBottom(true);
+  };
+
+  const saveEdit = async (text: string) => {
+    if (!editing) return;
+    if (text === (editing.body ?? '')) return setEditing(null);
+    const m = await api.patch<Message>(`messages/${editing.id}`, { text });
+    upsertMessageCache(qc, m);
+    setEditing(null);
+    toast.success('Mensagem editada.');
   };
 
   const react = async (m: Message, emoji: string) => {
@@ -429,9 +421,15 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
                 m={m}
                 isGroup={c.isGroup}
                 canDelete={can('chat.delete')}
+                canSend={can('chat.send')}
                 onReply={() => {
+                  setEditing(null);
                   setReplyTo(m);
                   composer.current?.focus();
+                }}
+                onEdit={() => {
+                  setReplyTo(null);
+                  setEditing(m);
                 }}
                 onReact={(e) => void react(m, e)}
                 onForward={() => setForward(m)}
@@ -469,6 +467,9 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
         disabledReason="Sem permissão para enviar"
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
+        editing={editing}
+        onCancelEdit={() => setEditing(null)}
+        onSaveEdit={saveEdit}
         onSendText={sendText}
         onSendFile={sendFile}
         onSendSticker={sendSticker}

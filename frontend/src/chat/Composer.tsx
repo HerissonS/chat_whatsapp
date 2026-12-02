@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { FileText, Paperclip, SendHorizontal, Sticker, X } from 'lucide-react';
+import { Check, FileText, Paperclip, Pencil, SendHorizontal, Sticker, X } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Button, cx, IconButton, Spinner } from '../components/ui';
 import { api } from '../lib/api';
@@ -14,6 +14,7 @@ export interface ComposerHandle {
 /**
  * Caixa de mensagem: Enter envia, Shift+Enter quebra linha.
  * Anexos por botão, arrastar e soltar (na área do chat) ou colar imagem (Ctrl+V).
+ * Modo edição: o texto da mensagem vem para a caixa; Enter salva e Esc cancela (o rascunho volta).
  */
 export const Composer = forwardRef<
   ComposerHandle,
@@ -22,12 +23,18 @@ export const Composer = forwardRef<
     disabledReason?: string;
     replyTo: Message | null;
     onCancelReply: () => void;
+    editing: Message | null;
+    onCancelEdit: () => void;
+    onSaveEdit: (text: string) => Promise<void>;
     onSendText: (text: string) => Promise<void>;
     onSendFile: (file: File, caption: string, asSticker: boolean) => Promise<void>;
     onSendSticker: (mediaId: number) => Promise<void>;
     maxMb: number;
   }
->(function Composer({ disabled, disabledReason, replyTo, onCancelReply, onSendText, onSendFile, onSendSticker, maxMb }, ref) {
+>(function Composer(
+  { disabled, disabledReason, replyTo, onCancelReply, editing, onCancelEdit, onSaveEdit, onSendText, onSendFile, onSendSticker, maxMb },
+  ref,
+) {
   const [asSticker, setAsSticker] = useState(false);
   const [stickers, setStickers] = useState(false);
   const stickerBox = useRef<HTMLDivElement>(null);
@@ -94,6 +101,26 @@ export const Composer = forwardRef<
     if (replyTo) ta.current?.focus();
   }, [replyTo]);
 
+  // Entrar/sair da edição: guarda o rascunho, coloca o texto da mensagem e devolve o rascunho ao terminar.
+  const draft = useRef<string | null>(null);
+  const editingId = editing?.id ?? null;
+  useEffect(() => {
+    if (editingId == null) {
+      if (draft.current != null) setText(draft.current);
+      draft.current = null;
+      return;
+    }
+    if (draft.current == null) draft.current = text;
+    setText(editing?.body ?? '');
+    setError('');
+    requestAnimationFrame(() => {
+      const el = ta.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [editingId]);
+
   useEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -101,8 +128,24 @@ export const Composer = forwardRef<
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [text]);
 
+  const saveEdit = async () => {
+    const t = text.trim();
+    if (!t) return setError('A mensagem não pode ficar vazia.');
+    setSending(true);
+    setError('');
+    try {
+      await onSaveEdit(t);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSending(false);
+      ta.current?.focus();
+    }
+  };
+
   const send = async () => {
     if (sending || disabled) return;
+    if (editing) return saveEdit();
     const t = text.trim();
     if (!t && !file) return;
     setSending(true);
@@ -127,7 +170,20 @@ export const Composer = forwardRef<
 
   return (
     <div className="border-t border-border/40 bg-surface px-3 py-2 sm:px-4">
-      {replyTo && (
+      {editing && (
+        <div className="mb-2 flex items-start gap-2 rounded-app border-l-4 border-warning bg-warning/10 px-3 py-2 text-xs">
+          <Pencil className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-text">Editando mensagem</div>
+            <div className="truncate text-muted">{editing.body || (editing.type === 'text' ? '' : 'Sem legenda: o texto vai como legenda')}</div>
+            <div className="text-muted">Enter salva · Esc cancela · o WhatsApp permite editar até 15 minutos após o envio</div>
+          </div>
+          <IconButton label="Cancelar edição" onClick={onCancelEdit} className="size-7">
+            <X className="size-4" />
+          </IconButton>
+        </div>
+      )}
+      {replyTo && !editing && (
         <div className="mb-2 flex items-start gap-2 rounded-app border-l-4 border-primary bg-primary/5 px-3 py-2 text-xs">
           <div className="min-w-0 flex-1">
             <div className="font-semibold text-primary">Respondendo {replyTo.fromMe ? 'a você' : (replyTo.senderName ?? '')}</div>
@@ -138,7 +194,7 @@ export const Composer = forwardRef<
           </IconButton>
         </div>
       )}
-      {file && (
+      {file && !editing && (
         <div className="mb-2 flex items-center gap-3 rounded-app border border-border/50 bg-background p-2">
           {preview ? <img src={preview} alt="" className="size-14 rounded object-cover" /> : <FileText className="size-10 text-primary" />}
           <div className="min-w-0 flex-1 text-sm">
@@ -170,11 +226,11 @@ export const Composer = forwardRef<
         </p>
       )}
       <div className="flex items-end gap-2">
-        <IconButton label="Anexar arquivo" onClick={() => input.current?.click()} disabled={disabled}>
+        <IconButton label="Anexar arquivo" onClick={() => input.current?.click()} disabled={disabled || !!editing}>
           <Paperclip className="size-5" />
         </IconButton>
         <div ref={stickerBox} className="relative">
-          <IconButton label="Figurinhas" onClick={() => setStickers((v) => !v)} disabled={disabled} active={stickers} aria-expanded={stickers}>
+          <IconButton label="Figurinhas" onClick={() => setStickers((v) => !v)} disabled={disabled || !!editing} active={stickers} aria-expanded={stickers}>
             <Sticker className="size-5" />
           </IconButton>
           {stickers && (
@@ -220,11 +276,13 @@ export const Composer = forwardRef<
           value={text}
           disabled={disabled}
           maxLength={4000}
-          placeholder={disabled ? disabledReason : file ? (asSticker ? 'Figurinhas não têm legenda' : 'Legenda (opcional)') : 'Digite uma mensagem'}
-          aria-label="Mensagem"
+          placeholder={
+            disabled ? disabledReason : editing ? 'Novo texto' : file ? (asSticker ? 'Figurinhas não têm legenda' : 'Legenda (opcional)') : 'Digite uma mensagem'
+          }
+          aria-label={editing ? 'Editar mensagem' : 'Mensagem'}
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
-            const f = Array.from(e.clipboardData.files)[0];
+            const f = editing ? undefined : Array.from(e.clipboardData.files)[0];
             if (f) {
               e.preventDefault();
               attach(f);
@@ -235,14 +293,24 @@ export const Composer = forwardRef<
               e.preventDefault();
               void send();
             }
-            if (e.key === 'Escape' && replyTo) onCancelReply();
+            if (e.key === 'Escape' && editing) {
+              e.preventDefault();
+              onCancelEdit();
+            } else if (e.key === 'Escape' && replyTo) onCancelReply();
           }}
           className={cx(
             'max-h-44 min-h-10 flex-1 resize-none rounded-app border border-border/60 bg-background px-3 py-2 text-sm text-text placeholder:text-muted/70 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:opacity-60',
           )}
         />
-        <Button onClick={() => void send()} loading={sending} disabled={disabled || (!text.trim() && !file)} aria-label="Enviar" className="size-10 px-0">
-          {!sending && <SendHorizontal className="size-5" />}
+        <Button
+          onClick={() => void send()}
+          loading={sending}
+          disabled={disabled || (!text.trim() && (!file || !!editing))}
+          aria-label={editing ? 'Salvar edição' : 'Enviar'}
+          title={editing ? 'Salvar edição' : undefined}
+          className="size-10 px-0"
+        >
+          {!sending && (editing ? <Check className="size-5" /> : <SendHorizontal className="size-5" />)}
         </Button>
       </div>
     </div>

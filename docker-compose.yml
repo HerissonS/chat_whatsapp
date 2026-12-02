@@ -97,7 +97,7 @@ services:
   # ---------------------------------------------------------------------------
   redis:
     <<: *hardening
-    image: redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
     container_name: chat_wpp_redis
     user: redis
     read_only: true
@@ -130,7 +130,7 @@ services:
   evolution:
     <<: *hardening
     # Imagem oficial da Evolution API fixada por versão e digest (@sha256).
-    image: evoapicloud/evolution-api:v2.3.7@sha256:1bd8afc4a6cf48822e6cf02469aeae7bd35a12a6b616eacd1291926307f4d339
+    image: evoapicloud/evolution-api:v2.3.8@sha256:b2712c06caf333c7a7ade3bbbdd25f70c32abb74537ec75f786c24c99675deb3
     container_name: chat_wpp_evolution
     environment:
       TZ: ${TZ:-America/Sao_Paulo}

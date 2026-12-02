@@ -12,6 +12,10 @@ updates:
     labels:
       - dependencies
       - backend
+    ignore:
+      # Tipos do Node acompanham a versao do runtime (node:24 nas imagens): major so junto com a troca do Node.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       backend-minor-and-patch:
         update-types:
@@ -51,6 +55,11 @@ updates:
     labels:
       - dependencies
       - docker
+    ignore:
+      # O backup usa o pg_dump da imagem postgres: deve ter a mesma major do evolution_db,
+      # senao o pg_restore do banco nao le o arquivo. Atualizar manualmente junto com o banco.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
 
   # Imagens de terceiros fixadas por digest nos arquivos compose da raiz.
   - package-ecosystem: docker-compose

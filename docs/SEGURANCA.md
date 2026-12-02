@@ -119,7 +119,7 @@ Quem precisar zerar as pendências de pacotes do sistema pode, por conta própri
 |---|---|
 | npm audit (produção) | 0 vulnerabilidades |
 | Imagens backend, frontend, backup, Redis | 0 HIGH/CRITICAL corrigíveis |
-| Evolution (imagem oficial v2.3.7) | Pendências upstream do fornecedor: pacotes Alpine (cerca de 56) e bibliotecas Node. Mitigadas conforme [Risco residual da Evolution](#risco-residual-da-evolution-imagem-oficial) |
+| Evolution (imagem oficial v2.3.8) | Pendências upstream do fornecedor: pacotes Alpine (cerca de 56) e bibliotecas Node. Mitigadas conforme [Risco residual da Evolution](#risco-residual-da-evolution-imagem-oficial) |
 | MariaDB / PostgreSQL | Apenas o `gosu` (Go antigo), que não é executado porque os containers rodam com usuário fixo |
 | Gitleaks | Nenhum segredo encontrado |
 

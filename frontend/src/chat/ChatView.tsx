@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowLeft, Bell, BellOff, CheckCircle2, ChevronDown, PanelRightClose, PanelRightOpen, Star, Upload, UserCheck, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Bell, BellOff, CheckCircle2, ChevronDown, PanelRightClose, PanelRightOpen, Star, Trash2, Upload, UserCheck, Users, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider';
-import { useLightbox } from '../components/Lightbox';
+import { type LightboxItem, useLightbox } from '../components/Lightbox';
 import { ConfirmDialog } from '../components/Modal';
 import { useToast } from '../components/Toast';
 import { Avatar, Badge, Button, cx, IconButton, Spinner } from '../components/ui';
@@ -13,7 +13,7 @@ import { navigate } from '../lib/router';
 import type { Conversation, Message } from '../lib/types';
 import { Composer, type ComposerHandle } from './Composer';
 import { activeMute, flattenMessages, type Mute, upsertMessageCache, useMessages, useMutes, useUsers } from './data';
-import { MessageBubble } from './MessageBubble';
+import { GalleryContext, isGalleryImage, MessageBubble, messageAuthor } from './MessageBubble';
 import { CloseTicketModal, ForwardModal } from './modals';
 
 const MUTE_OPTIONS: Array<{ id: '8h' | '1w' | 'always'; label: string }> = [
@@ -178,12 +178,57 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
   const inboxLabel = (inboxes ?? []).filter((i) => i.active).length > 1 ? inboxes?.find((i) => i.id === conversation.departmentId)?.name : undefined;
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useMessages(conversation.id);
   const messages = flattenMessages(data);
+
+  /** Galeria: todas as imagens carregadas da conversa, em ordem; ao chegar na primeira, busca o histórico anterior. */
+  const toGallery = useCallback(
+    (list: Message[]): LightboxItem[] =>
+      list.filter(isGalleryImage).map((m) => {
+        const url = `api/media/${m.media!.id}`;
+        return {
+          key: m.id,
+          src: url,
+          title: messageAuthor(m, conversation.contact.isGroup) ?? (m.fromMe ? 'Você' : conversation.contact.name),
+          subtitle: new Date(m.timestamp).toLocaleString('pt-BR'),
+          downloadHref: `${url}?download=1`,
+        };
+      }),
+    [conversation.contact.isGroup, conversation.contact.name],
+  );
+  const openGallery = useCallback(
+    (messageId: number) => {
+      const items = toGallery(messages);
+      const index = items.findIndex((i) => i.key === messageId);
+      if (index < 0) return;
+      const loadOlder = async () => {
+        const r = await fetchNextPage();
+        return { items: toGallery(flattenMessages(r.data)), more: !!r.hasNextPage };
+      };
+      openImage(items, index, hasNextPage ? { loadOlder } : undefined);
+    },
+    [messages, toGallery, fetchNextPage, hasNextPage, openImage],
+  );
   const scroller = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [forward, setForward] = useState<Message | null>(null);
   const [toDelete, setToDelete] = useState<Message | null>(null);
   const [closing, setClosing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+
+  /** Remove a conversa vazia (criada pelo "+" sem enviar nada). O backend recusa se já houver mensagens. */
+  const discard = async () => {
+    setDiscarding(true);
+    try {
+      await api.del(`conversations/${conversation.id}`);
+      qc.removeQueries({ queryKey: ['conversation', conversation.id] });
+      void qc.invalidateQueries({ queryKey: ['conversations'] });
+      toast.success('Conversa descartada.');
+      navigate('chat');
+    } catch (err) {
+      toast.error(err);
+      setDiscarding(false);
+    }
+  };
   const [dragging, setDragging] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const prevHeight = useRef(0);
@@ -294,6 +339,7 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
 
   const c = conversation.contact;
   return (
+    <GalleryContext.Provider value={openGallery}>
     <div
       className="relative flex h-full flex-col"
       onDragOver={(e) => {
@@ -336,6 +382,11 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
         {ticketOpen && can('ticket.close') && (
           <Button onClick={() => setClosing(true)} icon={<CheckCircle2 className="size-4" />} className="hidden sm:inline-flex">
             Encerrar
+          </Button>
+        )}
+        {!conversation.lastMessageAt && !ticket && can('chat.send') && (
+          <Button variant="secondary" onClick={() => void discard()} loading={discarding} icon={<Trash2 className="size-4" />} title="Conversa sem mensagens: remove da lista (o contato continua na agenda)">
+            <span className="hidden sm:inline">Descartar conversa</span>
           </Button>
         )}
         <MuteMenu conversation={conversation} groupsMuted={!!inboxes?.find((i) => i.id === conversation.departmentId)?.muteGroups} />
@@ -444,5 +495,6 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
         onClose={() => setToDelete(null)}
       />
     </div>
+    </GalleryContext.Provider>
   );
 }

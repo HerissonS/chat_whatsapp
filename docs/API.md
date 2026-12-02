@@ -24,6 +24,7 @@ Erros seguem o formato `{ "statusCode": 400, "message": "..." }`. Erros de valid
 | GET | `/conversations/mutes` | chat.read | Conversas silenciadas pelo usuário logado (`mutedUntil` nulo = sempre) |
 | PUT | `/conversations/:id/mute` | chat.read | `{ duration: '8h' \| '1w' \| 'always' }`: silencia só para o usuário logado |
 | DELETE | `/conversations/:id/mute` | chat.read | Reativa as notificações da conversa |
+| DELETE | `/conversations/:id` | chat.send | Descarta conversa **vazia** (sem mensagens nem chamados); 409 se já houver histórico. Auditado |
 | GET | `/conversations/:id` | chat.read | Resumo e histórico de chamados |
 | GET | `/conversations/:id/messages?beforeId=&limit=` | chat.read | Mensagens (paginação para trás) |
 | POST | `/conversations/:id/read` | chat.read | Zera não lidas e envia confirmação de leitura |

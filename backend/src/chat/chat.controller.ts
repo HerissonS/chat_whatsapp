@@ -4,6 +4,7 @@ import { extname } from 'node:path';
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   ForbiddenException,
@@ -336,6 +337,19 @@ export class ChatController {
     const { conversationId } = await this.chat.ensureConversation(departmentId, jid, null);
     await this.events.conversation(departmentId, conversationId);
     return this.chat.conversationSummary(conversationId);
+  }
+
+  /** Descarta uma conversa vazia (sem mensagens nem chamados), ex.: aberta pelo "+" só para pesquisar. */
+  @Delete('conversations/:id')
+  @RequirePermission('chat.send')
+  async discard(@CurrentUser() user: AuthUser, @Param('id') idRaw: string, @Req() req: Request) {
+    const cv = await this.conversationOrFail(user, parse(idParam, idRaw));
+    if (!(await this.chat.deleteEmptyConversation(cv.id))) {
+      throw new ConflictException('Esta conversa já tem mensagens ou chamados e não pode ser descartada.');
+    }
+    this.events.removed(cv.department_id, cv.id);
+    await this.audit.log({ action: 'conversation.discarded', user, ip: clientIp(req), targetType: 'conversation', targetId: cv.id });
+    return { ok: true };
   }
 
   // ---------------------------------------------------------------- envio

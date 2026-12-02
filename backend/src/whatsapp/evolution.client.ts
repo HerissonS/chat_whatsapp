@@ -52,7 +52,7 @@ export interface ConnectResult {
 }
 
 /**
- * Cliente HTTP da Evolution API v2.3.7.
+ * Cliente HTTP da Evolution API v2.3.8.
  * Formatos conferidos no código-fonte da própria versão (validate/*.schema.ts).
  * A apikey vai só no cabeçalho e nunca é registrada em log.
  */

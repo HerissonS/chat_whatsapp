@@ -21,7 +21,7 @@ O sistema é independente e autocontido. Tudo roda em Docker e é configurado pe
 | worker | `chat_wpp_worker` | Filas: eventos do WhatsApp, mídia, PDF e e-mail |
 | mariadb | `chat_wpp_mariadb` | Banco do sistema (`chat_whatsapp`) |
 | redis | `chat_wpp_redis` | Sessões, filas e tempo real |
-| evolution | `chat_wpp_evolution` | Conexão com o WhatsApp (Evolution API v2.3.7 oficial) |
+| evolution | `chat_wpp_evolution` | Conexão com o WhatsApp (Evolution API v2.3.8 oficial) |
 | evolution_db | `chat_wpp_evolution_db` | Banco exclusivo da Evolution (PostgreSQL) |
 | backup | `chat_wpp_backup` | Backup diário dos dois bancos em `./backups` |
 

@@ -283,6 +283,33 @@ export class ChatRepository {
     return (await this.messages({ ids: [id] }))[0] ?? null;
   }
 
+  /**
+   * Apaga a conversa somente se ela estiver vazia (sem mensagens e sem chamados), como a criada pelo "+"
+   * e abandonada. A trava na linha impede que uma mensagem seja gravada durante a remoção.
+   * O contato continua na agenda. Retorna false se a conversa não estiver vazia.
+   */
+  async deleteEmptyConversation(conversationId: number): Promise<boolean> {
+    return this.db.transaction().execute(async (trx) => {
+      const cv = await trx
+        .selectFrom('conversations')
+        .select(['id', 'open_ticket_id', 'last_message_at'])
+        .where('id', '=', conversationId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!cv || cv.open_ticket_id || cv.last_message_at) return false;
+      const used = await trx
+        .selectFrom('messages')
+        .select('id')
+        .where('conversation_id', '=', conversationId)
+        .unionAll(trx.selectFrom('tickets').select('id').where('conversation_id', '=', conversationId))
+        .limit(1)
+        .executeTakeFirst();
+      if (used) return false;
+      await trx.deleteFrom('conversations').where('id', '=', conversationId).execute();
+      return true;
+    });
+  }
+
   async messageIdByWaId(departmentId: number, waId: string): Promise<number | null> {
     const r = await this.db
       .selectFrom('messages')

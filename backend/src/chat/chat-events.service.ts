@@ -28,6 +28,11 @@ export class ChatEventsService {
     });
   }
 
+  /** Conversa vazia descartada: os navegadores retiram ela das listas. */
+  removed(departmentId: number, conversationId: number): void {
+    this.realtime.toDepartment(departmentId, 'conversation:removed', { id: conversationId });
+  }
+
   async conversation(departmentId: number, conversationId: number): Promise<void> {
     const dto = await this.chat.conversationSummary(conversationId);
     if (dto) this.realtime.toDepartment(departmentId, 'conversation:upsert', dto);

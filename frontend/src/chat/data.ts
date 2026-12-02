@@ -1,6 +1,7 @@
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { api, qs } from '../lib/api';
+import { navigate } from '../lib/router';
 import { getSocket } from '../lib/socket';
 import { playSound } from '../lib/sound';
 import { useAuth } from '../auth/AuthProvider';
@@ -211,12 +212,20 @@ export function useRealtime(currentConversationId: number | null) {
       void qc.invalidateQueries({ queryKey: ['messages'] });
       refreshLists();
     };
+    // Conversa vazia descartada (por este ou outro atendente): sai das listas e fecha se estiver aberta.
+    const onRemoved = ({ id }: { id: number }) => {
+      qc.removeQueries({ queryKey: ['conversation', id] });
+      refreshLists();
+      if (current.current === id) navigate('chat');
+    };
     s.on('message:upsert', onMessage);
     s.on('conversation:upsert', onConversation);
+    s.on('conversation:removed', onRemoved);
     s.io.on('reconnect', onReconnect);
     return () => {
       s.off('message:upsert', onMessage);
       s.off('conversation:upsert', onConversation);
+      s.off('conversation:removed', onRemoved);
       s.io.off('reconnect', onReconnect);
     };
   }, [qc]);

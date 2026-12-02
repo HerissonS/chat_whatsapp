@@ -19,7 +19,7 @@ import {
   TriangleAlert,
   User,
 } from 'lucide-react';
-import { Fragment, type ReactNode, useState } from 'react';
+import { createContext, Fragment, type ReactNode, useContext, useState } from 'react';
 import { useLightbox } from '../components/Lightbox';
 import { cx } from '../components/ui';
 import { fileSize, time } from '../lib/format';
@@ -58,6 +58,7 @@ export function WaText({ text }: { text: string }) {
 
 function MediaView({ m, sender }: { m: Message; sender: string | null }) {
   const openImage = useLightbox();
+  const openInGallery = useContext(GalleryContext);
   const media = m.media!;
   const url = media.id ? `api/media/${media.id}` : '';
   if (media.status === 'pending') {
@@ -81,7 +82,11 @@ function MediaView({ m, sender }: { m: Message; sender: string | null }) {
       <button
         type="button"
         className="block w-full cursor-zoom-in"
-        onClick={() => openImage({ src: url, title: sender ?? (m.fromMe ? 'Você' : 'Imagem'), subtitle: new Date(m.timestamp).toLocaleString('pt-BR'), downloadHref: `${url}?download=1` })}
+        onClick={() =>
+          openInGallery
+            ? openInGallery(m.id)
+            : openImage({ src: url, title: sender ?? (m.fromMe ? 'Você' : 'Imagem'), subtitle: new Date(m.timestamp).toLocaleString('pt-BR'), downloadHref: `${url}?download=1` })
+        }
         aria-label="Ampliar imagem"
       >
         <img src={url} alt={media.name ?? 'Imagem'} loading="lazy" className="max-h-80 w-full min-w-48 rounded object-cover" />
@@ -113,6 +118,22 @@ function StatusIcon({ status }: { status: Message['status'] }) {
   return <CheckCheck className={cx('size-3.5', status === 'read' && 'text-sky-500')} aria-label={status === 'read' ? 'Lida' : 'Entregue'} />;
 }
 
+/** Quem enviou a mensagem (atendente, bot, celular ou participante do grupo); null para o contato em conversa individual. */
+export function messageAuthor(m: Message, isGroup: boolean): string | null {
+  if (m.origin === 'agent') return m.userName ?? m.senderName;
+  if (m.origin === 'bot') return 'Mensagem automática';
+  if (m.origin === 'phone') return 'Enviada pelo celular';
+  return isGroup ? (m.senderName ?? m.senderJid?.split('@')[0] ?? null) : null;
+}
+
+/** Imagens da conversa que podem ser abertas no visualizador (já baixadas e não apagadas). */
+export function isGalleryImage(m: Message): boolean {
+  return m.type === 'image' && !m.deleted && !!m.media?.id && m.media.status !== 'pending' && m.media.status !== 'failed' && !!m.media.mime?.startsWith('image/');
+}
+
+/** Abre a imagem da mensagem na galeria da conversa (fornecida pela tela da conversa). */
+export const GalleryContext = createContext<((messageId: number) => void) | null>(null);
+
 export function MessageBubble({
   m,
   isGroup,
@@ -136,16 +157,7 @@ export function MessageBubble({
 }) {
   const [picker, setPicker] = useState(false);
   const mine = m.fromMe;
-  const author =
-    m.origin === 'agent'
-      ? (m.userName ?? m.senderName)
-      : m.origin === 'bot'
-        ? 'Mensagem automática'
-        : m.origin === 'phone'
-          ? 'Enviada pelo celular'
-          : isGroup
-            ? (m.senderName ?? m.senderJid?.split('@')[0])
-            : null;
+  const author = messageAuthor(m, isGroup);
   const AuthorIcon = m.origin === 'bot' ? Bot : m.origin === 'phone' ? Smartphone : m.origin === 'agent' ? User : null;
   const myReaction = m.reactions.find((r) => r.fromMe)?.emoji;
   const grouped = m.reactions.reduce<Record<string, string[]>>((acc, r) => {

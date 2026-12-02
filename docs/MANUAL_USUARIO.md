@@ -56,6 +56,7 @@ Cada **caixa de entrada** tem o seu próprio número de WhatsApp, menu do bot, t
 - **Filtros** (botão ao lado da busca): **Caixa de entrada** e **Tipo** (Todos, Contatos ou Grupos). Os filtros ligados aparecem como etiquetas embaixo; clique no **X** para remover. Um ponto no botão indica que há filtro ativo.
 - **Buscar** por nome ou telefone: clique na busca ou use `Ctrl+K`. A busca procura em todas as conversas (respeitando só a caixa de entrada escolhida).
 - **Nova conversa:** botão **+**. Pesquise o contato na agenda do WhatsApp pelo nome ou número, ou digite um número completo, com DDI e DDD.
+- **Descartar conversa:** se você abriu uma conversa pelo **+** e não vai enviar nada, use **Descartar conversa** no topo dela. O botão só aparece enquanto a conversa não tem nenhuma mensagem; o contato continua na agenda.
 - **Fechar a conversa:** botão **X** no topo da conversa ou tecla `Esc`.
 - Para receber avisos com o navegador minimizado, clique no sino e permita as notificações.
 - **Silenciar uma conversa ou grupo:** no topo da conversa, clique no sino e escolha **8 horas**, **1 semana** ou **Sempre**. Vale só para você: some o som e a notificação do navegador, mas a conversa continua na lista e o contador de não lidas continua subindo. Para voltar, clique no sino cortado e escolha **Reativar notificações**. As conversas silenciadas aparecem com um sino cortado na lista.
@@ -66,6 +67,7 @@ Cada **caixa de entrada** tem o seu próprio número de WhatsApp, menu do bot, t
 - **Arquivos:** use o clipe, arraste para a conversa ou cole uma imagem com `Ctrl+V`. O texto digitado vai como legenda.
 - **Figurinhas:** o botão de figurinha ao lado do clipe mostra as figurinhas recentes (recebidas ou enviadas); clique para enviar. Para transformar uma imagem em figurinha, anexe a imagem e marque **Enviar como figurinha**.
 - **Ver imagens e fotos de perfil:** clique na imagem da conversa ou na foto do contato. A imagem abre na própria página; feche com o **X**, com `Esc` ou clicando fora dela. O botão de download baixa o arquivo original.
+- **Navegar entre as imagens da conversa:** com uma imagem aberta, use as setas nas laterais, as setas `←` `→` do teclado ou deslize o dedo (celular/tablet). O contador mostra a posição (ex.: *3 de 12*); o **+** indica que há imagens mais antigas, carregadas automaticamente ao passar da primeira.
 - **Ações da mensagem** (aparecem ao passar o mouse sobre ela):
 
 | Ação | O que faz |

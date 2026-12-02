@@ -23,8 +23,9 @@ import { createContext, Fragment, type ReactNode, useContext, useState } from 'r
 import { ContextMenu, type MenuItem, useContextMenu } from '../components/ContextMenu';
 import { useLightbox } from '../components/Lightbox';
 import { cx } from '../components/ui';
-import { fileSize, time } from '../lib/format';
+import { fileSize, phoneLabel, time } from '../lib/format';
 import type { Message } from '../lib/types';
+import { participantLabel, resolveMentions, useMentions } from './mentions';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -45,10 +46,14 @@ export function canEditMessage(m: Message, now = Date.now()): boolean {
   );
 }
 
-/** Formatação do WhatsApp (*negrito*, _itálico_, ~riscado~, ```mono```) e links. Sem HTML: só nós React. */
+/**
+ * Formatação do WhatsApp (*negrito*, _itálico_, ~riscado~, ```mono```), links e menções.
+ * Menção (`@<número>`) aparece com o nome do participante quando a conversa é de grupo. Sem HTML: só nós React.
+ */
 export function WaText({ text }: { text: string }) {
+  const mentions = useMentions();
   const nodes: ReactNode[] = [];
-  const re = /(```[\s\S]+?```|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|https?:\/\/[^\s<]+)/g;
+  const re = /(```[\s\S]+?```|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|https?:\/\/[^\s<]+|@\d{5,25}\b)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let k = 0;
@@ -59,7 +64,18 @@ export function WaText({ text }: { text: string }) {
     else if (t.startsWith('*')) nodes.push(<strong key={k++}>{t.slice(1, -1)}</strong>);
     else if (t.startsWith('_')) nodes.push(<em key={k++}>{t.slice(1, -1)}</em>);
     else if (t.startsWith('~')) nodes.push(<s key={k++}>{t.slice(1, -1)}</s>);
-    else {
+    else if (t.startsWith('@')) {
+      const p = mentions?.get(t.slice(1));
+      nodes.push(
+        p ? (
+          <span key={k++} className="font-medium text-primary" title={p.phone ? phoneLabel(p.phone) : undefined}>
+            @{participantLabel(p)}
+          </span>
+        ) : (
+          t
+        ),
+      );
+    } else {
       const url = t.replace(/[.,)!?]+$/, '');
       nodes.push(
         <a key={k++} href={url} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-primary underline">
@@ -179,6 +195,7 @@ export function MessageBubble({
 }) {
   const [picker, setPicker] = useState(false);
   const menu = useContextMenu();
+  const mentionMap = useMentions();
   const editable = canSend && canEditMessage(m);
   const mine = m.fromMe;
   const author = messageAuthor(m, isGroup);
@@ -218,7 +235,7 @@ export function MessageBubble({
               className="mb-1.5 block w-full rounded border-l-4 border-primary bg-text/5 px-2 py-1 text-left text-xs hover:bg-text/10"
             >
               <div className="font-semibold text-primary">{m.quoted.sender ?? 'Mensagem'}</div>
-              <div className="line-clamp-2 text-muted">{m.quoted.preview ?? ''}</div>
+              <div className="line-clamp-2 text-muted">{resolveMentions(m.quoted.preview ?? '', mentionMap)}</div>
             </button>
           )}
           {m.deleted ? (

@@ -27,11 +27,12 @@ Erros seguem o formato `{ "statusCode": 400, "message": "..." }`. Erros de valid
 | DELETE | `/conversations/:id` | chat.send | Descarta conversa **vazia** (sem mensagens nem chamados); 409 se já houver histórico. Auditado |
 | GET | `/conversations/:id` | chat.read | Resumo e histórico de chamados |
 | GET | `/conversations/:id/messages?beforeId=&limit=` | chat.read | Mensagens (paginação para trás) |
+| GET | `/conversations/:id/participants` | chat.read | Participantes do grupo: `{ jid, phone, name, saved, isMe, admin }` (`saved` = nome da agenda; falso = nome de perfil do WhatsApp ou sem nome). Nome vem da agenda do sistema; cache de 5 minutos. Lista vazia fora de grupo |
 | POST | `/conversations/:id/read` | chat.read | Zera não lidas e envia confirmação de leitura |
 | POST | `/conversations/:id/unread` | chat.read | Marca como não lida (para todos os atendentes) e também no WhatsApp do celular |
 | POST | `/conversations` | chat.send | Nova conversa `{ phone }` (valida no WhatsApp) |
-| POST | `/conversations/:id/messages` | chat.send | Texto `{ text, quotedMessageId? }` |
-| POST | `/conversations/:id/media` | chat.send | Multipart: `file`, `caption?`, `quotedMessageId?`, `asSticker?` (`1` = enviar imagem como figurinha) |
+| POST | `/conversations/:id/messages` | chat.send | Texto `{ text, quotedMessageId?, mentions? }`. `mentions`: JIDs mencionados (só em grupo); o texto deve conter `@<número>` de cada um |
+| POST | `/conversations/:id/media` | chat.send | Multipart: `file`, `caption?`, `quotedMessageId?`, `asSticker?` (`1` = enviar imagem como figurinha), `mentions?` (JSON com os JIDs mencionados na legenda) |
 | POST | `/messages/:id/reaction` | chat.send | `{ emoji }` (vazio remove) |
 | POST | `/messages/:id/forward` | chat.send | `{ conversationIds: [...] }` (até 10) |
 | PATCH | `/messages/:id` | chat.send | `{ text }`: edita texto ou legenda de foto/vídeo do suporte, até 15 min após o envio (regra do WhatsApp). Auditado como `chat.message.edited` |

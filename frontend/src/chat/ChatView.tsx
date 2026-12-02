@@ -14,6 +14,7 @@ import type { Conversation, Message } from '../lib/types';
 import { Composer, type ComposerHandle } from './Composer';
 import { activeMute, flattenMessages, MUTE_OPTIONS, type MuteDuration, upsertMessageCache, useMessages, useMutes, useSetMute, useUsers } from './data';
 import { GalleryContext, isGalleryImage, MessageBubble, messageAuthor } from './MessageBubble';
+import { MentionContext, useMentionMap, useParticipants } from './mentions';
 import { CloseTicketModal, ForwardModal } from './modals';
 
 /** Silenciar a conversa só para o usuário logado (sem som nem notificação do navegador). */
@@ -192,6 +193,8 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
   const composer = useRef<ComposerHandle>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
+  const { data: participants } = useParticipants(conversation.id, conversation.contact.isGroup);
+  const mentionMap = useMentionMap(participants);
   const [forward, setForward] = useState<Message | null>(null);
   const [toDelete, setToDelete] = useState<Message | null>(null);
   const [closing, setClosing] = useState(false);
@@ -274,8 +277,12 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
     }
   }, []);
 
-  const sendText = async (text: string) => {
-    const m = await api.post<Message>(`conversations/${conversation.id}/messages`, { text, quotedMessageId: replyTo?.id });
+  const sendText = async (text: string, mentions: string[]) => {
+    const m = await api.post<Message>(`conversations/${conversation.id}/messages`, {
+      text,
+      quotedMessageId: replyTo?.id,
+      ...(mentions.length && { mentions }),
+    });
     upsertMessageCache(qc, m);
     setReplyTo(null);
     setAtBottom(true);
@@ -288,10 +295,11 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
     setAtBottom(true);
   };
 
-  const sendFile = async (file: File, caption: string, asSticker: boolean) => {
+  const sendFile = async (file: File, caption: string, asSticker: boolean, mentions: string[]) => {
     const form = new FormData();
     form.append('file', file);
     if (caption) form.append('caption', caption);
+    if (mentions.length) form.append('mentions', JSON.stringify(mentions));
     if (asSticker) form.append('asSticker', '1');
     if (replyTo) form.append('quotedMessageId', String(replyTo.id));
     const m = await api.upload<Message>(`conversations/${conversation.id}/media`, form);
@@ -331,6 +339,7 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
 
   const c = conversation.contact;
   return (
+    <MentionContext.Provider value={mentionMap}>
     <GalleryContext.Provider value={openGallery}>
     <div
       className="relative flex h-full flex-col"
@@ -474,6 +483,7 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
         onSendFile={sendFile}
         onSendSticker={sendSticker}
         maxMb={me?.mediaMaxMb ?? 100}
+        participants={conversation.contact.isGroup ? participants : undefined}
       />
 
       {dragging && (
@@ -497,5 +507,6 @@ export function ChatView({ conversation, panelOpen, onTogglePanel }: { conversat
       />
     </div>
     </GalleryContext.Provider>
+    </MentionContext.Provider>
   );
 }

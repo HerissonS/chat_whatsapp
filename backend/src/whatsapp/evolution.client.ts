@@ -31,6 +31,13 @@ export class EvolutionError extends Error {
   }
 }
 
+export interface GroupParticipant {
+  id: string;
+  phoneNumber?: string | null;
+  admin?: string | null;
+  name?: string | null;
+}
+
 export interface WaKey {
   id: string;
   remoteJid: string;
@@ -191,13 +198,24 @@ export class EvolutionClient {
 
   // ---------------------------------------------------------------- mensagens
 
-  sendText(instance: string, number: string, text: string, quotedId?: string): Promise<SentMessage> {
+  /** `mentioned`: JIDs mencionados (grupo). O texto deve conter `@<número do JID>` para cada um. */
+  sendText(instance: string, number: string, text: string, quotedId?: string, mentioned?: string[]): Promise<SentMessage> {
     return this.request<SentMessage>('POST', `/message/sendText/${this.enc(instance)}`, {
       number,
       text,
       linkPreview: false,
       ...(quotedId && { quoted: { key: { id: quotedId } } }),
+      ...(mentioned?.length && { mentioned }),
     });
+  }
+
+  /** Participantes do grupo: `id` (LID ou telefone), `phoneNumber` (telefone, quando o WhatsApp informa) e `admin`. */
+  async groupParticipants(instance: string, groupJid: string): Promise<GroupParticipant[]> {
+    const r = await this.request<{ participants?: GroupParticipant[] }>(
+      'GET',
+      `/group/participants/${this.enc(instance)}?groupJid=${encodeURIComponent(groupJid)}`,
+    );
+    return r?.participants ?? [];
   }
 
   sendMedia(
@@ -210,6 +228,7 @@ export class EvolutionClient {
       fileName: string;
       caption?: string;
       quotedId?: string;
+      mentioned?: string[];
     },
   ): Promise<SentMessage> {
     return this.request<SentMessage>(
@@ -223,6 +242,7 @@ export class EvolutionClient {
         fileName: p.fileName,
         ...(p.caption && { caption: p.caption }),
         ...(p.quotedId && { quoted: { key: { id: p.quotedId } } }),
+        ...(p.mentioned?.length && { mentioned: p.mentioned }),
       },
       180_000,
     );

@@ -61,6 +61,10 @@ Cada **caixa de entrada** tem o seu próprio número de WhatsApp, menu do bot, t
 - Para receber avisos com o navegador minimizado, clique no sino e permita as notificações.
 - **Silenciar uma conversa ou grupo:** no topo da conversa, clique no sino e escolha **8 horas**, **1 semana** ou **Sempre**. Vale só para você: some o som e a notificação do navegador, mas a conversa continua na lista e o contador de não lidas continua subindo. Para voltar, clique no sino cortado e escolha **Reativar notificações**. As conversas silenciadas aparecem com um sino cortado na lista.
 - **Exceção:** se o chamado da conversa estiver atribuído a você, ela notifica mesmo silenciada.
+- **Ver a última mensagem sem abrir:** pare o mouse sobre a conversa por meio segundo. Aparece o texto completo da última mensagem, com autor e horário. Isso **não** marca a conversa como lida. Só funciona no computador.
+- **Botão direito sobre a conversa** (no celular, segure o dedo): **Abrir conversa**, **Marcar como não lida** (ou **Marcar como lida**) e **Silenciar** (8 horas, 1 semana ou sempre).
+  - **Marcar como não lida** vale para todos os atendentes, porque a contagem de não lidas é da conversa, e também marca a conversa como não lida no WhatsApp do celular. Se a conversa estiver aberta, ela é fechada, senão seria lida de novo na hora.
+  - A conversa volta a ficar lida quando alguém a abre.
 
 ### Conversando
 - `Enter` envia e `Shift+Enter` quebra a linha. Funciona a formatação do WhatsApp: `*negrito*`, `_itálico_`, `~riscado~`.
@@ -68,7 +72,7 @@ Cada **caixa de entrada** tem o seu próprio número de WhatsApp, menu do bot, t
 - **Figurinhas:** o botão de figurinha ao lado do clipe mostra as figurinhas recentes (recebidas ou enviadas); clique para enviar. Para transformar uma imagem em figurinha, anexe a imagem e marque **Enviar como figurinha**.
 - **Ver imagens e fotos de perfil:** clique na imagem da conversa ou na foto do contato. A imagem abre na própria página; feche com o **X**, com `Esc` ou clicando fora dela. O botão de download baixa o arquivo original.
 - **Navegar entre as imagens da conversa:** com uma imagem aberta, use as setas nas laterais, as setas `←` `→` do teclado ou deslize o dedo (celular/tablet). O contador mostra a posição (ex.: *3 de 12*); o **+** indica que há imagens mais antigas, carregadas automaticamente ao passar da primeira.
-- **Ações da mensagem** (aparecem ao passar o mouse sobre ela):
+- **Ações da mensagem:** aparecem ao passar o mouse sobre ela e também no **botão direito** sobre a mensagem (no celular, segure o dedo). O menu do botão direito traz as reações rápidas no topo. Se você tiver selecionado um trecho do texto, o botão direito abre o menu normal do navegador, para copiar a seleção.
 
 | Ação | O que faz |
 |---|---|
@@ -76,7 +80,13 @@ Cada **caixa de entrada** tem o seu próprio número de WhatsApp, menu do bot, t
 | Reagir | Envia um emoji de reação. Clique de novo no mesmo emoji para remover |
 | Encaminhar | Envia a mensagem para até 10 conversas |
 | Copiar | Copia o texto |
+| Editar | Troca o texto da mensagem para o contato. Veja as regras abaixo |
 | Apagar | Apaga para todos. Só vale para mensagens enviadas pelo suporte |
+
+- **Editar mensagem:** o texto vai para a caixa de digitação com a barra **Editando mensagem**. `Enter` salva e `Esc` cancela; o que você estava digitando antes volta para a caixa. O contato vê o texto novo com a marca "Editada", e a mensagem aparece como *editada* para todos os atendentes. Regras do WhatsApp:
+  - **De quem:** só mensagens do suporte, enviadas pelo sistema ou pelo celular. Qualquer atendente que pode enviar mensagens pode editar.
+  - **O quê:** só texto ou legenda de foto e vídeo.
+  - **Prazo:** até **15 minutos** após o envio. Depois disso, a opção some.
 
 - **Quem enviou:** cada mensagem do suporte mostra o nome do atendente, "Mensagem automática" (bot) ou "Enviada pelo celular".
 - **Nome do atendente para o técnico:** conforme a configuração do setor, ele recebe seu nome em negrito antes do texto.

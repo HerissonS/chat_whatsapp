@@ -254,6 +254,25 @@ export class EvolutionClient {
     });
   }
 
+  /** Edita texto (ou legenda de foto/vídeo) de mensagem enviada. O WhatsApp aceita até 15 minutos após o envio. */
+  async updateMessage(instance: string, key: WaKey, text: string): Promise<void> {
+    await this.request('POST', `/chat/updateMessage/${this.enc(instance)}`, {
+      number: key.remoteJid,
+      key: { id: key.id, remoteJid: key.remoteJid, fromMe: key.fromMe },
+      text,
+    });
+  }
+
+  /** Marca a conversa como não lida no WhatsApp do celular. `lastMessage` é a última mensagem da conversa. */
+  async markChatUnread(instance: string, lastMessage: WaKey & { timestamp: Date }): Promise<void> {
+    await this.request('POST', `/chat/markChatUnread/${this.enc(instance)}`, {
+      lastMessage: {
+        key: { id: lastMessage.id, remoteJid: lastMessage.remoteJid, fromMe: lastMessage.fromMe },
+        messageTimestamp: Math.floor(lastMessage.timestamp.getTime() / 1000),
+      },
+    });
+  }
+
   async markRead(instance: string, keys: WaKey[]): Promise<void> {
     if (!keys.length) return;
     await this.request('POST', `/chat/markMessageAsRead/${this.enc(instance)}`, {

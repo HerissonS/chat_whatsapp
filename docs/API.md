@@ -28,11 +28,13 @@ Erros seguem o formato `{ "statusCode": 400, "message": "..." }`. Erros de valid
 | GET | `/conversations/:id` | chat.read | Resumo e histórico de chamados |
 | GET | `/conversations/:id/messages?beforeId=&limit=` | chat.read | Mensagens (paginação para trás) |
 | POST | `/conversations/:id/read` | chat.read | Zera não lidas e envia confirmação de leitura |
+| POST | `/conversations/:id/unread` | chat.read | Marca como não lida (para todos os atendentes) e também no WhatsApp do celular |
 | POST | `/conversations` | chat.send | Nova conversa `{ phone }` (valida no WhatsApp) |
 | POST | `/conversations/:id/messages` | chat.send | Texto `{ text, quotedMessageId? }` |
 | POST | `/conversations/:id/media` | chat.send | Multipart: `file`, `caption?`, `quotedMessageId?`, `asSticker?` (`1` = enviar imagem como figurinha) |
 | POST | `/messages/:id/reaction` | chat.send | `{ emoji }` (vazio remove) |
 | POST | `/messages/:id/forward` | chat.send | `{ conversationIds: [...] }` (até 10) |
+| PATCH | `/messages/:id` | chat.send | `{ text }`: edita texto ou legenda de foto/vídeo do suporte, até 15 min após o envio (regra do WhatsApp). Auditado como `chat.message.edited` |
 | DELETE | `/messages/:id` | chat.delete | Apaga para todos (só mensagens do suporte) |
 | PATCH | `/contacts/:id` | contact.edit | `{ customName?, isVip? }` |
 | GET | `/media/:id[?download=1]` | chat.read | Arquivo. Só tipos seguros são exibidos na página |

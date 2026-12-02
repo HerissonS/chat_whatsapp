@@ -38,6 +38,7 @@ import { EvolutionClient, EvolutionError } from '../whatsapp/evolution.client.js
 import { ChatEventsService } from './chat-events.service.js';
 import { ChatRepository } from './chat.repository.js';
 import { awaitingReplySql } from './waiting.js';
+import { editBlockReason } from './edit-rules.js';
 import { MessageSenderService, type OutgoingMedia } from './message-sender.service.js';
 
 const cfg = loadConfig();
@@ -118,7 +119,8 @@ export class ChatController {
       .innerJoin('departments as d', 'd.id', 'm.department_id')
       .select([
         'm.id', 'm.department_id', 'm.conversation_id', 'm.wa_id', 'm.from_me', 'm.type', 'm.body', 'm.media_id', 'm.media_status',
-        'm.media_mime', 'm.media_name', 'm.media_size', 'm.sender_jid', 'm.deleted', 'ct.jid', 'ct.is_group', 'd.evolution_instance',
+        'm.media_mime', 'm.media_name', 'm.media_size', 'm.sender_jid', 'm.deleted', 'm.origin', 'm.remote_jid', 'm.wa_timestamp',
+        'ct.jid', 'ct.is_group', 'd.evolution_instance',
       ])
       .where('m.id', '=', id)
       .executeTakeFirst();
@@ -305,6 +307,34 @@ export class ChatController {
       this.evolution
         .markRead(dept.evolution_instance, unread.map((u) => ({ id: u.wa_id, remoteJid: u.remote_jid, fromMe: false })))
         .catch((err: unknown) => this.logger.debug({ err: (err as Error).message }, 'falha ao marcar como lida'));
+    }
+    return { ok: true };
+  }
+
+  /** Marca como não lida para todos os atendentes e também no WhatsApp do celular (melhor esforço). */
+  @Post('conversations/:id/unread')
+  @HttpCode(200)
+  @RequirePermission('chat.read')
+  async unread(@CurrentUser() user: AuthUser, @Param('id') idRaw: string) {
+    const cv = await this.conversationOrFail(user, parse(idParam, idRaw));
+    await this.chat.db
+      .updateTable('conversations')
+      .set({ unread_count: sql<number>`GREATEST(unread_count, 1)` })
+      .where('id', '=', cv.id)
+      .execute();
+    await this.events.conversation(cv.department_id, cv.id);
+    const last = await this.chat.db
+      .selectFrom('messages')
+      .select(['wa_id', 'remote_jid', 'from_me', 'wa_timestamp'])
+      .where('conversation_id', '=', cv.id)
+      .orderBy('id', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    const dept = await this.chat.department(cv.department_id);
+    if (dept.evolution_instance && last) {
+      this.evolution
+        .markChatUnread(dept.evolution_instance, { id: last.wa_id, remoteJid: last.remote_jid, fromMe: toBool(last.from_me), timestamp: last.wa_timestamp })
+        .catch((err: unknown) => this.logger.debug({ err: (err as Error).message }, 'falha ao marcar como não lida no celular'));
     }
     return { ok: true };
   }
@@ -507,6 +537,35 @@ export class ChatController {
       }
     }
     return { results };
+  }
+
+  /** Edita texto ou legenda de mensagem do suporte (até 15 minutos após o envio, regra do WhatsApp). */
+  @Patch('messages/:id')
+  @RequirePermission('chat.send')
+  async edit(@CurrentUser() user: AuthUser, @Param('id') idRaw: string, @Body() body: unknown, @Req() req: Request) {
+    const m = await this.messageOrFail(user, parse(idParam, idRaw));
+    const { text } = parse(z.object({ text: cleanText(4000).pipe(z.string().min(1, 'mensagem vazia')) }), body);
+    const reason = editBlockReason({
+      fromMe: toBool(m.from_me),
+      origin: m.origin,
+      type: m.type,
+      deleted: toBool(m.deleted),
+      timestamp: m.wa_timestamp,
+    });
+    if (reason) throw new BadRequestException(reason);
+    if (text === (m.body ?? '')) return this.chat.message(m.id);
+    if (!m.evolution_instance) throw new ServiceUnavailableException('WhatsApp não configurado.');
+    try {
+      await this.evolution.updateMessage(m.evolution_instance, { id: m.wa_id, remoteJid: m.remote_jid, fromMe: true }, text);
+    } catch (err) {
+      if (err instanceof EvolutionError) throw new ServiceUnavailableException(err.message);
+      throw err;
+    }
+    const conversationId = await this.chat.applyEdit(m.id, text);
+    await this.events.message(m.department_id, m.id);
+    if (conversationId) await this.events.conversation(m.department_id, conversationId);
+    await this.audit.log({ action: 'chat.message.edited', user, ip: clientIp(req), targetType: 'message', targetId: m.id });
+    return this.chat.message(m.id);
   }
 
   @Delete('messages/:id')

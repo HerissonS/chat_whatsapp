@@ -61,6 +61,14 @@ const TEXT_MIME: Record<string, string> = {
 
 const STICKER_SOURCE_MIME = new Set(['image/webp', 'image/png', 'image/jpeg', 'image/gif']);
 
+function safeJson(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}
+
 function mediaKind(mime: string): OutgoingMedia['kind'] {
   if (['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return 'image';
   if (['video/mp4', 'video/3gpp'].includes(mime)) return 'video';
@@ -86,6 +94,22 @@ const listSchema = z.object({
 
 const countsSchema = listSchema.pick({ departmentId: true, type: true });
 
+/** JIDs mencionados no envio (só em grupo): LID ou telefone. */
+const mentionsSchema = z.array(z.string().regex(/^\d{5,25}@(lid|s\.whatsapp\.net)$/, 'menção inválida')).max(100).optional();
+
+export interface ParticipantDto {
+  /** JID usado na menção (LID ou telefone, como o grupo informa). */
+  jid: string;
+  phone: string | null;
+  name: string | null;
+  /** Nome vem da agenda do sistema. Se falso, `name` (quando há) é o nome de perfil do WhatsApp, como no celular ("~Nome"). */
+  saved: boolean;
+  isMe: boolean;
+  admin: boolean;
+}
+
+const PARTICIPANTS_TTL_MS = 5 * 60_000;
+
 @Controller()
 export class ChatController {
   constructor(
@@ -99,6 +123,9 @@ export class ChatController {
   ) {
     this.logger.setContext('Chat');
   }
+
+  /** Participantes por grupo (a Evolution consulta o WhatsApp a cada chamada). */
+  private readonly participantsCache = new Map<string, { at: number; items: ParticipantDto[] }>();
 
   private async conversationOrFail(user: AuthUser, id: number) {
     const cv = await this.chat.db
@@ -252,6 +279,81 @@ export class ChatController {
     return { ok: true };
   }
 
+  /**
+   * Participantes do grupo com o nome da agenda (o WhatsApp não envia nomes): usados para mencionar
+   * e para mostrar o nome no lugar do número nas menções recebidas.
+   */
+  @Get('conversations/:id/participants')
+  @RequirePermission('chat.read')
+  async participants(@CurrentUser() user: AuthUser, @Param('id') idRaw: string): Promise<ParticipantDto[]> {
+    const cv = await this.conversationOrFail(user, parse(idParam, idRaw));
+    if (!toBool(cv.is_group)) return [];
+    const key = `${cv.department_id}:${cv.jid}`;
+    const hit = this.participantsCache.get(key);
+    if (hit && Date.now() - hit.at < PARTICIPANTS_TTL_MS) return hit.items;
+    const dept = await this.chat.department(cv.department_id);
+    if (!dept.evolution_instance) return [];
+    let raw;
+    try {
+      raw = await this.evolution.groupParticipants(dept.evolution_instance, cv.jid);
+    } catch (err) {
+      this.logger.warn({ err: (err as Error).message, conversation_id: cv.id }, 'falha ao listar participantes do grupo');
+      return hit?.items ?? [];
+    }
+    const digits = (jid: string | null | undefined) => (jid ? jid.split('@')[0].split(':')[0] : null);
+    const phoneJid = (p: (typeof raw)[number]) => p.phoneNumber ?? (p.id.endsWith('@s.whatsapp.net') ? p.id : null);
+    const phoneJids = raw.map(phoneJid).filter((j): j is string => !!j);
+    const allJids = [...new Set([...phoneJids, ...raw.map((p) => p.id)])];
+    // Nome: agenda do sistema (nome personalizado > nome do WhatsApp) e, na falta, o nome com que a pessoa escreveu no grupo.
+    const contacts = phoneJids.length
+      ? await this.chat.db
+          .selectFrom('contacts')
+          .select(['jid', 'custom_name', 'push_name'])
+          .where('department_id', '=', cv.department_id)
+          .where('jid', 'in', phoneJids)
+          .execute()
+      : [];
+    const senders = allJids.length
+      ? await this.chat.db
+          .selectFrom('messages')
+          .select(['sender_jid', 'sender_name'])
+          .where('conversation_id', '=', cv.id)
+          .where('sender_jid', 'in', allJids)
+          .where('sender_name', 'is not', null)
+          .orderBy('id', 'desc')
+          .limit(500)
+          .execute()
+      : [];
+    const byContact = new Map(contacts.map((c) => [c.jid, c.custom_name || c.push_name]));
+    const bySender = new Map<string, string>();
+    for (const s of senders) if (s.sender_jid && s.sender_name && !bySender.has(s.sender_jid)) bySender.set(s.sender_jid, s.sender_name);
+    const myNumber = digits(dept.wa_number);
+    const items: ParticipantDto[] = raw
+      .map((p) => {
+        const pj = phoneJid(p);
+        const phone = digits(pj);
+        const saved = (pj && byContact.get(pj)) || null;
+        return {
+          jid: p.id,
+          phone,
+          name: saved || (pj && bySender.get(pj)) || bySender.get(p.id) || p.name || null,
+          saved: !!saved,
+          isMe: !!myNumber && phone === myNumber,
+          admin: p.admin === 'admin' || p.admin === 'superadmin',
+        };
+      })
+      // Ordem do celular: salvos, depois não salvos com nome de perfil, depois só número; "Você" por último.
+      .sort(
+        (a, b) =>
+          Number(a.isMe) - Number(b.isMe) ||
+          Number(!a.saved) - Number(!b.saved) ||
+          Number(!a.name) - Number(!b.name) ||
+          (a.name ?? a.phone ?? '').localeCompare(b.name ?? b.phone ?? '', 'pt-BR'),
+      );
+    this.participantsCache.set(key, { at: Date.now(), items });
+    return items;
+  }
+
   @Get('conversations/:id')
   @RequirePermission('chat.read')
   async detail(@CurrentUser() user: AuthUser, @Param('id') idRaw: string) {
@@ -389,10 +491,18 @@ export class ChatController {
   async sendText(@CurrentUser() user: AuthUser, @Param('id') idRaw: string, @Body() body: unknown) {
     const cv = await this.conversationOrFail(user, parse(idParam, idRaw));
     const data = parse(
-      z.object({ text: cleanText(4000).pipe(z.string().min(1, 'mensagem vazia')), quotedMessageId: z.number().int().positive().optional() }),
+      z.object({
+        text: cleanText(4000).pipe(z.string().min(1, 'mensagem vazia')),
+        quotedMessageId: z.number().int().positive().optional(),
+        mentions: mentionsSchema,
+      }),
       body,
     );
-    return this.sender.sendText({ conversationId: cv.id, user: { id: user.id, name: user.name }, quotedMessageId: data.quotedMessageId }, data.text);
+    const mentions = toBool(cv.is_group) ? data.mentions : undefined;
+    return this.sender.sendText(
+      { conversationId: cv.id, user: { id: user.id, name: user.name }, quotedMessageId: data.quotedMessageId, mentions },
+      data.text,
+    );
   }
 
   @Post('conversations/:id/media')
@@ -411,6 +521,7 @@ export class ChatController {
       const caption = body.caption ? parse(cleanText(1000), body.caption) : null;
       const asSticker = body.asSticker === '1' || body.asSticker === 'true';
       const quotedMessageId = body.quotedMessageId ? parse(idParam, body.quotedMessageId) : undefined;
+      const mentions = toBool(cv.is_group) && body.mentions ? parse(mentionsSchema, safeJson(body.mentions)) : undefined;
       const originalName = sanitizeFileName(Buffer.from(file.originalname, 'latin1').toString('utf8'));
       const sniffed = await fileTypeFromFile(file.path);
       const mime = sniffed?.mime ?? TEXT_MIME[extname(originalName).toLowerCase()] ?? 'application/octet-stream';
@@ -426,7 +537,7 @@ export class ChatController {
         );
       }
       return await this.sender.sendMedia(
-        { conversationId: cv.id, user: { id: user.id, name: user.name }, quotedMessageId },
+        { conversationId: cv.id, user: { id: user.id, name: user.name }, quotedMessageId, mentions },
         { mediaId, path: this.storage.resolve(stored.storage_path), mime, fileName: originalName, kind, size: file.size },
         caption,
       );

@@ -11,6 +11,7 @@ import { navigate } from '../lib/router';
 import type { Conversation, Message } from '../lib/types';
 import { activeMute, type ListFilters, loadListFilters, MUTE_OPTIONS, saveListFilters, useConversations, useCounts, useMutes, useSetMute, useSetUnread } from './data';
 import { messageAuthor, WaText } from './MessageBubble';
+import { MentionContext, resolveMentions, useMentionMap, useParticipants } from './mentions';
 
 const STATUS: Array<{ id: ListFilters['status']; label: string }> = [
   { id: 'open', label: 'Abertas' },
@@ -54,6 +55,9 @@ function LastMessagePreview({ c, anchor }: { c: Conversation; anchor: DOMRect })
     gcTime: 5 * 60_000,
   });
   const m = data?.items.at(-1);
+  // Em grupo, menções com o nome do participante (a lista vem do mesmo cache da conversa).
+  const { data: participants } = useParticipants(m?.body?.includes('@') ? c.id : null, c.contact.isGroup);
+  const mentionMap = useMentionMap(participants);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -95,7 +99,9 @@ function LastMessagePreview({ c, anchor }: { c: Conversation; anchor: DOMRect })
               {media && <p className="text-muted">{media}</p>}
               {m.body && (
                 <div className="max-h-[50vh] overflow-hidden break-words whitespace-pre-wrap text-text [mask-image:linear-gradient(to_bottom,black_85%,transparent)]">
-                  <WaText text={m.body} />
+                  <MentionContext.Provider value={mentionMap}>
+                    <WaText text={m.body} />
+                  </MentionContext.Provider>
                 </div>
               )}
               {!m.body && !media && <p className="text-muted">[{m.type}]</p>}
@@ -125,6 +131,8 @@ function Item({
   const t = c.ticket;
   const open = t && t.status !== 'closed';
   const menu = useContextMenu();
+  const { data: participants } = useParticipants(c.id, c.contact.isGroup, true);
+  const mentionMap = useMentionMap(participants);
   const setMute = useSetMute();
   const setUnread = useSetUnread();
   const [hover, setHover] = useState<DOMRect | null>(null);
@@ -194,7 +202,7 @@ function Item({
         <div className="mt-0.5 flex items-center gap-2">
           <p className={cx('min-w-0 flex-1 truncate text-sm', c.unreadCount ? 'text-text' : 'text-muted')}>
             {c.lastMessageFromMe && <span className="text-muted">Você: </span>}
-            {c.lastMessagePreview ?? 'Nova conversa'}
+            {c.lastMessagePreview ? resolveMentions(c.lastMessagePreview, mentionMap) : 'Nova conversa'}
           </p>
           {c.unreadCount > 0 && (
             <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-contrast">

@@ -19,6 +19,8 @@ export interface SendContext {
   ticketId?: number | null;
   quotedMessageId?: number | null;
   forwarded?: boolean;
+  /** JIDs mencionados no texto ou legenda (só em grupo). */
+  mentions?: string[];
 }
 
 export interface OutgoingMedia {
@@ -99,7 +101,7 @@ export class MessageSenderService {
     return this.withSendingMark(
       t.department_id,
       t.jid,
-      () => this.evolution.sendText(t.evolution_instance!, t.jid, outgoing, quoted?.waId),
+      () => this.evolution.sendText(t.evolution_instance!, t.jid, outgoing, quoted?.waId, ctx.mentions),
       (s) => this.record(t, ctx, s, { type: 'text', body: text, quoted }),
     );
   }
@@ -122,6 +124,7 @@ export class MessageSenderService {
           fileName: media.fileName,
           caption: fullCaption,
           quotedId: quoted?.waId,
+          mentioned: fullCaption ? ctx.mentions : undefined,
         }),
       (s) =>
         this.record(t, ctx, s, {

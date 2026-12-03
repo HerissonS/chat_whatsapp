@@ -1,10 +1,32 @@
 import { useQuery } from '@tanstack/react-query';
 import { Check, FileText, Paperclip, Pencil, SendHorizontal, Sticker, X } from 'lucide-react';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Button, cx, IconButton, Spinner } from '../components/ui';
 import { api } from '../lib/api';
-import { fileSize } from '../lib/format';
+import { fileSize, phoneLabel } from '../lib/format';
 import type { Message } from '../lib/types';
+import { jidDigits, MENTION_RE, type Participant, participantLabel, resolveMentions, useMentionMap } from './mentions';
+
+interface Mention {
+  /** Como aparece na caixa (ex.: "@Maria Souza"). */
+  label: string;
+  jid: string;
+}
+
+const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Troca cada "@Nome" escolhido pelo "@<número>" que o WhatsApp espera e devolve os JIDs mencionados. */
+function encodeMentions(text: string, mentions: Mention[]): { text: string; mentions: string[] } {
+  const used = new Set<string>();
+  let out = text;
+  // Rótulos mais longos primeiro, para "@Ana Maria" não ser trocado como "@Ana".
+  for (const m of [...mentions].sort((a, b) => b.label.length - a.label.length)) {
+    if (!out.includes(m.label)) continue;
+    out = out.split(m.label).join(`@${jidDigits(m.jid)}`);
+    used.add(m.jid);
+  }
+  return { text: out, mentions: [...used] };
+}
 
 export interface ComposerHandle {
   attach: (file: File) => void;
@@ -26,13 +48,15 @@ export const Composer = forwardRef<
     editing: Message | null;
     onCancelEdit: () => void;
     onSaveEdit: (text: string) => Promise<void>;
-    onSendText: (text: string) => Promise<void>;
-    onSendFile: (file: File, caption: string, asSticker: boolean) => Promise<void>;
+    onSendText: (text: string, mentions: string[]) => Promise<void>;
+    onSendFile: (file: File, caption: string, asSticker: boolean, mentions: string[]) => Promise<void>;
     onSendSticker: (mediaId: number) => Promise<void>;
     maxMb: number;
+    /** Participantes do grupo (para mencionar com @). Vazio fora de grupo. */
+    participants?: Participant[];
   }
 >(function Composer(
-  { disabled, disabledReason, replyTo, onCancelReply, editing, onCancelEdit, onSaveEdit, onSendText, onSendFile, onSendSticker, maxMb },
+  { disabled, disabledReason, replyTo, onCancelReply, editing, onCancelEdit, onSaveEdit, onSendText, onSendFile, onSendSticker, maxMb, participants },
   ref,
 ) {
   const [asSticker, setAsSticker] = useState(false);
@@ -82,6 +106,42 @@ export const Composer = forwardRef<
   const ta = useRef<HTMLTextAreaElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
+  // Menções: ao digitar "@" em grupo, abre a lista de participantes.
+  const mentionMap = useMentionMap(participants);
+  const mentions = useRef<Mention[]>([]);
+  const [picker, setPicker] = useState<{ start: number; query: string; index: number } | null>(null);
+  const options = useMemo(() => {
+    if (!picker || !participants?.length) return [];
+    const q = norm(picker.query);
+    const qd = picker.query.replace(/\D/g, '');
+    return participants
+      .filter((p) => !p.isMe && (norm(participantLabel(p)).includes(q) || (!!qd && !!p.phone?.includes(qd))))
+      .slice(0, 300);
+  }, [picker, participants]);
+
+  const onTextChange = (value: string, caret: number) => {
+    setText(value);
+    if (!value) mentions.current = [];
+    if (!participants?.length || editing) return setPicker(null);
+    const m = /(^|\s)@([^\s@]{0,30})$/.exec(value.slice(0, caret));
+    setPicker(m ? { start: caret - m[2].length - 1, query: m[2], index: 0 } : null);
+  };
+
+  const pickMention = (p: Participant) => {
+    if (!picker) return;
+    const label = `@${participantLabel(p)}`;
+    const end = picker.start + 1 + picker.query.length;
+    const next = `${text.slice(0, picker.start)}${label} ${text.slice(end)}`;
+    mentions.current = [...mentions.current.filter((m) => m.label !== label), { label, jid: p.jid }];
+    setText(next);
+    setPicker(null);
+    const pos = picker.start + label.length + 1;
+    requestAnimationFrame(() => {
+      ta.current?.focus();
+      ta.current?.setSelectionRange(pos, pos);
+    });
+  };
+
   const attach = (f: File) => {
     setError('');
     if (f.size > maxMb * 1024 * 1024) return setError(`Arquivo maior que ${maxMb} MB.`);
@@ -111,7 +171,14 @@ export const Composer = forwardRef<
       return;
     }
     if (draft.current == null) draft.current = text;
-    setText(editing?.body ?? '');
+    // Menções do texto original aparecem com o nome; ao salvar, voltam para o número.
+    const body = editing?.body ?? '';
+    mentions.current = [...body.matchAll(MENTION_RE)]
+      .map((m) => mentionMap?.get(m[1]))
+      .filter((p): p is Participant => !!p)
+      .map((p) => ({ label: `@${participantLabel(p)}`, jid: p.jid }));
+    setText(resolveMentions(body, mentionMap));
+    setPicker(null);
     setError('');
     requestAnimationFrame(() => {
       const el = ta.current;
@@ -134,7 +201,7 @@ export const Composer = forwardRef<
     setSending(true);
     setError('');
     try {
-      await onSaveEdit(t);
+      await onSaveEdit(encodeMentions(t, mentions.current).text);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -151,15 +218,17 @@ export const Composer = forwardRef<
     setSending(true);
     setError('');
     try {
+      const out = encodeMentions(t, mentions.current);
       if (file) {
-        await onSendFile(file, asSticker ? '' : t, asSticker);
+        await onSendFile(file, asSticker ? '' : out.text, asSticker, asSticker ? [] : out.mentions);
         setFile(null);
         setAsSticker(false);
         if (asSticker) return;
       } else {
-        await onSendText(t);
+        await onSendText(out.text, out.mentions);
       }
       setText('');
+      mentions.current = [];
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -187,7 +256,7 @@ export const Composer = forwardRef<
         <div className="mb-2 flex items-start gap-2 rounded-app border-l-4 border-primary bg-primary/5 px-3 py-2 text-xs">
           <div className="min-w-0 flex-1">
             <div className="font-semibold text-primary">Respondendo {replyTo.fromMe ? 'a você' : (replyTo.senderName ?? '')}</div>
-            <div className="truncate text-muted">{replyTo.body ?? replyTo.media?.name ?? `[${replyTo.type}]`}</div>
+            <div className="truncate text-muted">{replyTo.body ? resolveMentions(replyTo.body, mentionMap) : (replyTo.media?.name ?? `[${replyTo.type}]`)}</div>
           </div>
           <IconButton label="Cancelar resposta" onClick={onCancelReply} className="size-7">
             <X className="size-4" />
@@ -270,6 +339,48 @@ export const Composer = forwardRef<
             e.target.value = '';
           }}
         />
+        <div className="relative flex min-w-0 flex-1">
+        {picker && options.length > 0 && (
+          <div
+            role="listbox"
+            aria-label="Mencionar participante"
+            className="absolute bottom-full left-0 z-30 mb-2 max-h-72 w-80 max-w-full overflow-y-auto rounded-app border border-border/50 bg-surface p-1 shadow-xl"
+          >
+            <div className="sticky -top-1 -mx-1 -mt-1 bg-surface px-4 pt-2 pb-1 text-xs text-muted">
+              {options.length} {options.length === 1 ? 'participante' : 'participantes'} · ↑↓ escolhe · Enter confirma · Esc fecha
+            </div>
+            {options.map((p, i) => (
+              <button
+                key={p.jid}
+                type="button"
+                role="option"
+                aria-selected={i === picker.index}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pickMention(p);
+                }}
+                ref={i === picker.index ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+                onMouseEnter={() => setPicker({ ...picker, index: i })}
+                className={cx('flex w-full items-center gap-3 rounded px-3 py-2 text-left', i === picker.index ? 'bg-primary/10' : 'hover:bg-text/5')}
+              >
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+                  {participantLabel(p).replace(/[^\p{L}\d]/gu, '').slice(0, 2).toUpperCase() || '@'}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm text-text">{participantLabel(p)}</span>
+                  {p.name && p.phone && (
+                    <span className="block truncate text-xs text-muted">
+                      {phoneLabel(p.phone)}
+                      {!p.saved && ' · não salvo'}
+                    </span>
+                  )}
+                  {!p.name && <span className="block truncate text-xs text-muted">não salvo</span>}
+                </span>
+                {p.admin && <span className="shrink-0 text-[11px] text-muted">admin</span>}
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           ref={ta}
           rows={1}
@@ -280,7 +391,8 @@ export const Composer = forwardRef<
             disabled ? disabledReason : editing ? 'Novo texto' : file ? (asSticker ? 'Figurinhas não têm legenda' : 'Legenda (opcional)') : 'Digite uma mensagem'
           }
           aria-label={editing ? 'Editar mensagem' : 'Mensagem'}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => onTextChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+          onBlur={() => setPicker(null)}
           onPaste={(e) => {
             const f = editing ? undefined : Array.from(e.clipboardData.files)[0];
             if (f) {
@@ -289,6 +401,24 @@ export const Composer = forwardRef<
             }
           }}
           onKeyDown={(e) => {
+            if (picker && options.length > 0) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const d = e.key === 'ArrowDown' ? 1 : options.length - 1;
+                setPicker({ ...picker, index: (picker.index + d) % options.length });
+                return;
+              }
+              if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                e.preventDefault();
+                pickMention(options[Math.min(picker.index, options.length - 1)]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setPicker(null);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void send();
@@ -299,9 +429,10 @@ export const Composer = forwardRef<
             } else if (e.key === 'Escape' && replyTo) onCancelReply();
           }}
           className={cx(
-            'max-h-44 min-h-10 flex-1 resize-none rounded-app border border-border/60 bg-background px-3 py-2 text-sm text-text placeholder:text-muted/70 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:opacity-60',
+            'max-h-44 min-h-10 w-full flex-1 resize-none rounded-app border border-border/60 bg-background px-3 py-2 text-sm text-text placeholder:text-muted/70 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:opacity-60',
           )}
         />
+        </div>
         <Button
           onClick={() => void send()}
           loading={sending}

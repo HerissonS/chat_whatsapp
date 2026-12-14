@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Central de Atendimento - backend (API + worker). Mesma imagem, comando diferente.
 # Imagem base fixada por versão e digest. Para atualizar: scripts/update-digests.sh
-FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS build
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -11,7 +11,7 @@ COPY test ./test
 # Os testes são etapa obrigatória: se falharem, a imagem não é gerada.
 RUN npm run build && npm test && npm prune --omit=dev && npm cache clean --force
 
-FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runtime
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS runtime
 ENV NODE_ENV=production \
     NODE_OPTIONS=--enable-source-maps
 # Remove gerenciadores de pacote da imagem final (menos superfície de ataque).
